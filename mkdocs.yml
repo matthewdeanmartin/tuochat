@@ -38,7 +38,7 @@ nav:
   - Safety and Compliance:
       - Accessibility: accessibility.md
       - Security: security.md
-      - Dependency Provenance: dependency-provenance.md
+      - Dependency Provenance: driver_files/dependency-provenance.md
   - API Reference:
       - Reference: api-reference.md
   - Contributing:

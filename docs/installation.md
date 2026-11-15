@@ -1,6 +1,6 @@
 # Installation
 
-Tuochat requires Python 3.9 or later. The base package works without `python-gitlab`; install the
+Tuochat requires Python 3.11 or later. The base package works without `python-gitlab`; install the
 optional extras when you want Jira support, richer web rendering, tamper-detection tooling,
 startup self-checks, or sandbox runtimes.
 

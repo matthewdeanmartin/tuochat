@@ -48,5 +48,5 @@ ______________________________________________________________________
 | Set up classification markings | [Classification](classification.md) |
 | Use tuochat without sight | [Accessibility](accessibility.md) |
 | Understand the security model | [Security](security.md) |
-| Review dependency provenance | [Dependency Provenance](dependency-provenance.md) |
+| Review dependency provenance | [Dependency Provenance](driver_files/dependency-provenance.md) |
 | Contribute code | [Contributing](contributing/CONTRIBUTING.md) |

@@ -20,6 +20,6 @@ __readme__ = "README.md"
 __credits__ = [{"name": "Matthew Martin", "email": "matthewdeanmartin@gmail.com"}]
 __keywords__ = ["gitlab", "duo", "chat", "ai", "semi-agentic"]
 __license__ = "MIT"
-__requires_python__ = ">=3.9"
-__dependencies__ = ["keyring", "tomli; python_version < '3.11'"]
-__status__ = "3 - Alpha"
+__requires_python__ = ">=3.11"
+__dependencies__ = ["keyring"]
+__status__ = "4 - Beta"

@@ -184,7 +184,7 @@ What these do:
 The integrity check is separate from BagIt archive checking: BagIt protects saved conversation
 artifacts, while `self-check` focuses on the installed tuochat package itself.
 
-See also [Dependency Provenance](dependency-provenance.md) for the runtime dependency inventory and
+See also [Dependency Provenance](driver_files/dependency-provenance.md) for the runtime dependency inventory and
 maintainer signal.
 
 ______________________________________________________________________

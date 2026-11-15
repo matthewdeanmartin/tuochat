@@ -227,3 +227,6 @@ junit.xml
 
 # stale project-local uv cache (real cache lives in AppData)
 .uv-cache/
+landing/public/
+landing/resources/
+landing/.hugo_build.lock

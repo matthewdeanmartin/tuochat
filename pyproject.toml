@@ -30,7 +30,7 @@ Repository = "https://gitlab.com/matthewdeanmartin/tuochat"
 Documentation = "https://tuochat.readthedocs.io/en/latest/"
 Changelog = "https://gitlab.com/matthewdeanmartin/tuochat/blob/main/CHANGELOG.md"
 
-homepage = "https://gitlab.com/matthewdeanmartin/tuochat"
+Homepage = "https://matthewdeanmartin.github.io/tuochat/"
 issues = "https://gitlab.com/matthewdeanmartin/tuochat/issues/"
 
 

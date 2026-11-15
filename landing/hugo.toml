@@ -1,0 +1,12 @@
+baseURL = 'https://matthewdeanmartin.github.io/tuochat/'
+locale = 'en-US'
+title = 'tuochat — GitLab Duo Chat with you in control'
+enableRobotsTXT = true
+disableKinds = ['taxonomy', 'term', 'RSS']
+
+[params]
+description = 'A conservative GitLab Duo Chat client for developers. Chat in the terminal, review suggested changes, and keep the human in control.'
+
+[sitemap]
+changefreq = 'monthly'
+priority = 1.0
