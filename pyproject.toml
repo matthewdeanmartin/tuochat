@@ -295,7 +295,7 @@ convention = "google"
 # Optional extras (jira, openrouter, lua/js sandboxes, web scrapers) and the
 # 3.9-only tomli backport are imported inside try/except ImportError guards.
 # They are intentionally absent from the default dev environment.
-unresolved-import = "ignore"
+import-not-found = "ignore"
 
 [[tool.ty.overrides]]
 # types-pywin32 is narrower than the real Win32 API: several handle and
@@ -314,7 +314,8 @@ invalid-assignment = "ignore"
 include = ["tuochat/cli/io.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 
 [[tool.ty.overrides]]
 # tkinter's stubs type configure() as a fixed-keyword method, but Tk widgets
@@ -329,7 +330,7 @@ no-matching-overload = "ignore"
 # os.startfile is Windows-only and guarded by a platform.system() check that
 # ty cannot narrow, so it reports the attribute as missing when checking with
 # a non-Windows platform assumption (as CI does on ubuntu).
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
 
 [tool.coverage.report]
 # Regexes for lines to exclude from consideration
