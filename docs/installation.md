@@ -51,7 +51,7 @@ Some features require optional dependencies. Install them with the appropriate e
 | `openrouter` | OpenRouter models in the terminal, headless CLI, and GUI | `pip install "tuochat[openrouter]"` |
 | `web` | Richer `/web` and `/web-preview` rendering engines | `pip install "tuochat[web]"` |
 | `antitamper` | BagIt-based archive change diagnostics | `pip install "tuochat[antitamper]"` |
-| `fast` | Faster JSON/TOML parsing (`orjson`, `rtoml`) | `pip install "tuochat[fast]"` |
+| `fast` | Faster TOML parsing (`rtoml`) | `pip install "tuochat[fast]"` |
 | `selfcheck` | `pip-audit` startup security scanning support | `pip install "tuochat[selfcheck]"` |
 | `code-interpreters` | Sandboxed JavaScript and Lua execution support | `pip install "tuochat[code-interpreters]"` |
 | `js-miniracer` | JavaScript sandbox via MiniRacer only | `pip install "tuochat[js-miniracer]"` |

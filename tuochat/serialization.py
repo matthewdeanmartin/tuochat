@@ -7,14 +7,7 @@ from __future__ import annotations
 import json
 from typing import Any, BinaryIO, TextIO
 
-try:
-    import orjson
-
-    HAS_ORJSON = True
-    JSONDecodeError: Any = orjson.JSONDecodeError
-except ImportError:
-    HAS_ORJSON = False
-    JSONDecodeError = json.JSONDecodeError
+JSONDecodeError = json.JSONDecodeError
 
 try:
     # rtoml has no 3.15 wheel (pyo3 caps at 3.14), so this import is expected
@@ -36,8 +29,6 @@ import tomllib
 
 def json_loads(s: str | bytes) -> Any:
     """Load JSON from string or bytes."""
-    if HAS_ORJSON:
-        return orjson.loads(s)
     return json.loads(s)
 
 
@@ -45,14 +36,6 @@ def json_dumps(
     obj: Any, indent: bool = False, sort_keys: bool = False, default: Any = None, ensure_ascii: bool = False
 ) -> str:
     """Dump object to JSON string."""
-    if HAS_ORJSON:
-        option = 0
-        if indent:
-            option |= orjson.OPT_INDENT_2
-        if sort_keys:
-            option |= orjson.OPT_SORT_KEYS
-        return orjson.dumps(obj, option=option, default=default).decode("utf-8")
-
     return json.dumps(
         obj, indent=2 if indent else None, sort_keys=sort_keys, ensure_ascii=ensure_ascii, default=default
     )
@@ -62,14 +45,6 @@ def json_dumps_bytes(
     obj: Any, indent: bool = False, sort_keys: bool = False, default: Any = None, ensure_ascii: bool = False
 ) -> bytes:
     """Dump object to JSON bytes."""
-    if HAS_ORJSON:
-        option = 0
-        if indent:
-            option |= orjson.OPT_INDENT_2
-        if sort_keys:
-            option |= orjson.OPT_SORT_KEYS
-        return orjson.dumps(obj, option=option, default=default)
-
     return json.dumps(
         obj, indent=2 if indent else None, sort_keys=sort_keys, ensure_ascii=ensure_ascii, default=default
     ).encode("utf-8")
