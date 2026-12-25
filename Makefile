@@ -408,8 +408,8 @@ tuochat-logs:
 # separately because the default lock resolves to 6.155.7, which has no cp315
 # wheel; >=6.160.0 does. rtoml is excluded (pyo3<=0.26 caps at 3.14).
 
-PY315 := 3.15.0rc2
-VENV315 := .venv315rc2
+PY315 := 3.15
+VENV315 := .venv315
 PY315_EXE := $(VENV315)/Scripts/python.exe
 
 .PHONY: venv315

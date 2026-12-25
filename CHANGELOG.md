@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Requires Python 3.11 or newer; Python 3.9-3.10 are no longer supported.
 
+### Added
+- The `lua` extra now installs on Python 3.15 without a compiler.
+
 ## [0.8.2] - 2026-09-09
 ### Fixed
 - Interactive input backend no longer leaks between callers. A stub or fallback backend installed by one caller could persist and break later prompts with an AttributeError.
