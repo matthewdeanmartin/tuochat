@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import builtins
 
+import pytest
+
 from tuochat.cli import prompts
 from tuochat.cli.io import prompt_handler
 
 
 def test_prompt_nonempty_retries_until_trimmed_value(monkeypatch, capsys):
-    answers = iter(["   ", "  hello  "])
-    monkeypatch.setattr(prompts, "prompt_input", lambda prompt: next(answers))
+    answers = iter([("   ", False), ("  hello  ", False)])
+    monkeypatch.setattr(prompts, "readprompt_input", lambda prompt: next(answers))
 
     result = prompts.prompt_nonempty("Name: ")
 
@@ -18,8 +20,15 @@ def test_prompt_nonempty_retries_until_trimmed_value(monkeypatch, capsys):
     assert "A value is required." in capsys.readouterr().err
 
 
+def test_prompt_nonempty_stops_when_input_ends(monkeypatch):
+    monkeypatch.setattr(prompts, "readprompt_input", lambda prompt: ("", True))
+
+    with pytest.raises(EOFError):
+        prompts.prompt_nonempty("Name: ")
+
+
 def test_prompt_nonempty_returns_default_on_blank(monkeypatch):
-    monkeypatch.setattr(prompts, "prompt_input", lambda prompt: "   ")
+    monkeypatch.setattr(prompts, "readprompt_input", lambda prompt: ("   ", False))
 
     assert prompts.prompt_nonempty("Name: ", default="fallback") == "fallback"
 

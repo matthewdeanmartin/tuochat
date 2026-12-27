@@ -14,14 +14,16 @@ MESSAGE_CANCELLED_HINT = "Message cancelled. Use /quit or /exit to exit."
 
 
 def prompt_nonempty(prompt: str, *, default: str | None = None, secret: bool = False) -> str:
-    """Prompt until a non-empty value is entered."""
+    """Prompt until a non-empty value is entered. Raises EOFError if input ends first."""
     while True:
-        value = read_prompt(prompt, secret=True) if secret else prompt_input(prompt)
+        value, ended = (read_prompt(prompt, secret=True), False) if secret else readprompt_input(prompt)
         trimmed = value.strip()
         if trimmed:
             return trimmed
         if default is not None:
             return default
+        if ended:
+            raise EOFError("input ended before a value was entered")
         print("A value is required.", file=sys.stderr)
 
 

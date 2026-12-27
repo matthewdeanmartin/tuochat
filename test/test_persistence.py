@@ -7,6 +7,7 @@ import threading
 import pytest
 
 from tuochat.models import Conversation, Message, Role, Usage
+from tuochat.persistence.archive import allocate_archive_dir
 from tuochat.persistence.store import ConversationStore
 
 
@@ -337,3 +338,11 @@ class TestNormalizeEscapedFences:
         infos = [m.group(1) for m in matches]
         assert any("password_manager.py" in i for i in infos)
         assert any("test_password_manager.py" in i for i in infos)
+
+
+def test_allocate_archive_dir_without_a_root_folder(tmp_path):
+    """The folder doesn't exist until the first conversation is saved."""
+    root = tmp_path / "conversations"
+
+    assert allocate_archive_dir(root, Conversation(title="First")).name.endswith("-001")
+    assert not root.exists()

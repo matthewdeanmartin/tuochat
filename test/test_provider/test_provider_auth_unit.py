@@ -422,7 +422,7 @@ def test_ensure_host_prompts_and_saves(monkeypatch, tmp_path):
 def test_interactive_login_pat_branch_stores_credentials(monkeypatch, tmp_path, capsys):
     cfg = make_cfg(tmp_path)
     stored: list[tuple[StoredCredentials, bool]] = []
-    monkeypatch.setattr(auth_cmd, "prompt_input", lambda prompt: "1")
+    monkeypatch.setattr(auth_cmd, "readprompt_input", lambda prompt: ("1", False))
     monkeypatch.setattr(
         auth_cmd,
         "collect_pat",
@@ -441,6 +441,14 @@ def test_interactive_login_pat_branch_stores_credentials(monkeypatch, tmp_path, 
     assert creds.access_token == "tok"
     assert stored == [(creds, False)]
     assert "Credentials saved to:" in out
+
+
+def test_run_login_stops_when_input_ends(monkeypatch, tmp_path, capsys):
+    cfg = make_cfg(tmp_path)
+    monkeypatch.setattr(auth_cmd, "readprompt_input", lambda prompt: ("", True))
+
+    assert auth_cmd.run_login(cfg) == 1
+    assert "Login cancelled" in capsys.readouterr().out
 
 
 def test_run_login_returns_error_when_oauth_fails(monkeypatch, tmp_path, capsys):

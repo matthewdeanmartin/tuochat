@@ -6,11 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Changed
+- Project links point to GitHub.
 - README explains how to run from a git clone with only the standard library
 - Requires Python 3.11 or newer; Python 3.9-3.10 are no longer supported.
 
 ### Added
 - The `lua` extra now installs on Python 3.15 without a compiler.
+
+### Fixed
+- The GUI no longer crashes when no conversation has been saved yet.
+- Setup and `tuochat auth login` stop when input ends, instead of asking the same question forever.
 
 ## [0.8.2] - 2026-09-09
 ### Fixed

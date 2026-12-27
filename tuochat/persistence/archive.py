@@ -225,7 +225,7 @@ def allocate_archive_dir(root: Path, conv: Conversation) -> Path:
     prefix = archive_date_prefix(conv)
     pattern = re.compile(rf"^{re.escape(prefix)}-(\d{{3}})$")
     highest = 0
-    for child in root.iterdir():
+    for child in root.iterdir() if root.is_dir() else ():
         if not child.is_dir():
             continue
         match = pattern.match(child.name)

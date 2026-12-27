@@ -13,7 +13,7 @@ import logging
 import os
 from typing import TYPE_CHECKING
 
-from tuochat.cli.prompts import prompt_bool, prompt_input, prompt_nonempty, prompt_text
+from tuochat.cli.prompts import prompt_bool, prompt_nonempty, prompt_text, readprompt_input
 from tuochat.config import default_gitlab_user_agent, normalize_gitlab_host, save_config
 from tuochat.provider.oauth import (
     DEFAULT_REDIRECT,
@@ -156,13 +156,16 @@ def interactive_login(cfg: TuochatConfig) -> StoredCredentials:
     print("  [1] Personal access token (PAT) - quick, manual rotation")
     print("  [2] OAuth (browser sign-in) - refresh tokens, no manual rotation")
     while True:
-        raw = prompt_input("auth> ").strip()
+        raw, ended = readprompt_input("auth> ")
+        raw = raw.strip()
         if raw in {"1", "pat", "p"}:
             creds = collect_pat(cfg)
             break
         if raw in {"2", "oauth", "o"}:
             creds = run_oauth_login(cfg)
             break
+        if ended:
+            raise EOFError("input ended before 1 or 2 was entered")
         print("Please enter 1 or 2.")
 
     prefer_keyring = offer_storage_choice()
@@ -177,6 +180,9 @@ def run_login(cfg: TuochatConfig) -> int:
         interactive_login(cfg)
     except OAuthError as exc:
         print(f"OAuth failed: {exc}")
+        return 1
+    except EOFError as exc:
+        print(f"Login cancelled: {exc}.")
         return 1
     return 0
 
