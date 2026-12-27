@@ -14,7 +14,7 @@ __all__ = [
 ]
 
 __title__ = "tuochat"
-__version__ = "0.8.2"
+__version__ = "0.9.0"
 __description__ = "Careful, non-agentic AI chat client for programmers, for OpenRouter and GitLab(tm) Duo"
 __readme__ = "README.md"
 __credits__ = [{"name": "Matthew Martin", "email": "matthewdeanmartin@gmail.com"}]

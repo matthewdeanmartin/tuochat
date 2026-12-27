@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "tag": "v0.9.0",
+  "version": "0.9.0",
+  "base_sha": "d6a77729303646c1f1706d775cf61dcef024aae8",
+  "component": "default",
+  "repository": "matthewdeanmartin/tuochat",
+  "release_id": null,
+  "tag_sha": "",
+  "changelog": "CHANGELOG.md",
+  "version_files": [
+    "pyproject.toml",
+    "tuochat/__about__.py",
+    "uv.lock"
+  ]
+}
