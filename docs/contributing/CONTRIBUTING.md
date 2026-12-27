@@ -10,7 +10,7 @@ ______________________________________________________________________
 Tuochat uses [uv](https://docs.astral.sh/uv/) for dependency management.
 
 ```bash
-git clone https://gitlab.com/matthewdeanmartin/tuochat.git
+git clone https://github.com/matthewdeanmartin/tuochat.git
 cd tuochat
 uv sync --all-extras        # install all deps including dev/optional
 ```

@@ -31,7 +31,7 @@ ______________________________________________________________________
 ## From source
 
 ```bash
-git clone https://gitlab.com/matthewdeanmartin/tuochat.git
+git clone https://github.com/matthewdeanmartin/tuochat.git
 cd tuochat
 python -m tuochat repl
 ```

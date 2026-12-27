@@ -27,7 +27,7 @@ DEFAULT_ALLOWED_PORTS = {80, 443}
 # Content-types we will accept and attempt to convert
 ACCEPTED_CONTENT_TYPES = {"text/html", "text/plain"}
 
-USER_AGENT = "tuochat/0 (web-attach; +https://gitlab.com/matthewdeanmartin/tuochat)"
+USER_AGENT = "tuochat/0 (web-attach; +https://github.com/matthewdeanmartin/tuochat)"
 
 
 @dataclass

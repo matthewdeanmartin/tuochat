@@ -1,6 +1,6 @@
 # tuochat
 
-[Homepage](https://matthewdeanmartin.github.io/tuochat/) · [Documentation](https://tuochat.readthedocs.io/en/latest/) · [Source](https://gitlab.com/matthewdeanmartin/tuochat)
+[Homepage](https://matthewdeanmartin.github.io/tuochat/) · [Documentation](https://tuochat.readthedocs.io/en/latest/) · [Source](https://github.com/matthewdeanmartin/tuochat)
 
 A GitLab Duo Chat client for programmers. This is Claude Code(TM) for the overly cautious, for people who are rightfully
 afraid of what an LLM will do who want a feature set somewhere between a text box in a browser and Claude Code(TM) or
@@ -84,7 +84,7 @@ pip install tuochat # install into system or currently active python venv
 This needs only Python and tkinter: no pip, no virtual environment and no access to PyPI.
 
 ```bash
-git clone https://gitlab.com/matthewdeanmartin/tuochat.git
+git clone https://github.com/matthewdeanmartin/tuochat.git
 cd tuochat
 python -m tuochat init   # first time only; asks questions in the terminal
 python -m tuochat gui    # or: python -m tuochat repl
@@ -96,7 +96,7 @@ package, credentials are kept in the config file or environment variables.
 ### Optional extras
 
 Extras are never installed unless you name them. For example, `pipx install "tuochat[web]"` adds better web page rendering.
-[Installation](https://gitlab.com/matthewdeanmartin/tuochat/-/blob/main/docs/installation.md#optional-extras) lists them all.
+[Installation](https://github.com/matthewdeanmartin/tuochat/blob/main/docs/installation.md#optional-extras) lists them all.
 
 ### Very Advanced Install: You can clone the code and build a docker images
 

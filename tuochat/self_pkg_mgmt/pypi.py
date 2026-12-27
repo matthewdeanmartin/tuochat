@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 
 PYPI_HOST = "pypi.org"
 PYPI_URL = "https://pypi.org/pypi/{name}/json"
-USER_AGENT = "tuochat-self-pkg-mgmt/1 (+https://gitlab.com/matthewdeanmartin/tuochat)"
+USER_AGENT = "tuochat-self-pkg-mgmt/1 (+https://github.com/matthewdeanmartin/tuochat)"
 TIMEOUT_SECONDS = 3.0
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
 VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+!-]{0,127}$")

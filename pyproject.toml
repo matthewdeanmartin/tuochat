@@ -27,12 +27,12 @@ classifiers = [
 ]
 
 [project.urls]
-Repository = "https://gitlab.com/matthewdeanmartin/tuochat"
+Repository = "https://github.com/matthewdeanmartin/tuochat"
 Documentation = "https://tuochat.readthedocs.io/en/latest/"
-Changelog = "https://gitlab.com/matthewdeanmartin/tuochat/blob/main/CHANGELOG.md"
+Changelog = "https://github.com/matthewdeanmartin/tuochat/blob/main/CHANGELOG.md"
 
 Homepage = "https://matthewdeanmartin.github.io/tuochat/"
-issues = "https://gitlab.com/matthewdeanmartin/tuochat/issues/"
+issues = "https://github.com/matthewdeanmartin/tuochat/issues/"
 
 
 [project.optional-dependencies]
