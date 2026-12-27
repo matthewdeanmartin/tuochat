@@ -61,42 +61,14 @@ def build_store(cfg: TuochatConfig) -> ConversationStore | NullConversationStore
 def is_first_run(cfg: TuochatConfig, *, config_path: str | None = None) -> bool:
     """Return True when no usable config or env-backed credentials exist yet."""
     has_env_credentials = bool(os.environ.get("TUOCHAT_GITLAB_HOST") and os.environ.get("TUOCHAT_GITLAB_TOKEN"))
-    has_openrouter_configuration = bool(cfg.openrouter.api_key and cfg.openrouter.effective_models())
     target = Path(config_path).expanduser() if config_path else cfg.config_file
     return (
         not target.is_file()
         and not has_env_credentials
         and not cfg.gitlab.host
         and not cfg.gitlab.token
-        and not has_openrouter_configuration
+        and not cfg.openrouter_configured()
     )
-
-
-def maybe_run_first_run_setup(cfg: TuochatConfig, *, config_path: str | None = None) -> TuochatConfig:
-    """Offer and run interactive setup on first use."""
-    # Guided setup helpers are only needed for first-run and upgrade flows.
-    from tuochat.cli.prompts import prompt_input  # noqa: E402
-    from tuochat.cli.setup import config_requires_upgrade, run_init_wizard  # noqa: E402
-
-    target = Path(config_path).expanduser() if config_path else cfg.config_file
-    if is_first_run(cfg, config_path=config_path):
-        print("No Tuochat config was found, so first-run setup is starting now.")
-        path = run_init_wizard(config_path=target, force=True)
-    elif config_requires_upgrade(target):
-        print(
-            "Your config is missing newer setup fields for personalization, document classifications, or generated-file headers."
-        )
-        choice = prompt_input("Run guided setup now to update it in place? [Y/n] ").strip().lower()
-        if choice in {"", "y", "yes"}:
-            path = run_init_wizard(config_path=target, force=True)
-        else:
-            return cfg
-    else:
-        return cfg
-
-    from tuochat.config import load_config
-
-    return load_config(str(path))
 
 
 def config_path_for(options: Any) -> Path | None:

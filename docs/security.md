@@ -26,7 +26,7 @@ ______________________________________________________________________
 
 ### The `.check` extension
 
-When Duo's response contains fenced code blocks, tuochat can extract them to files. To prevent
+When a response contains fenced code blocks, tuochat can extract them to files. To prevent
 accidental execution, executable file types are saved with a `.check` suffix appended.
 
 ### No-overwrite guarantee
@@ -70,7 +70,7 @@ ______________________________________________________________________
 Before printing a response to the terminal, tuochat scans it for patterns that look like secrets
 and replaces matches with `***REDACTED***`.
 
-Your configured GitLab token is always included in the redaction list regardless of pattern
+Your configured GitLab token and OpenRouter key are always included in the redaction list regardless of pattern
 matching. Masking applies to terminal output only - the full text is still saved locally unless
 `/no-write` is on.
 
@@ -98,12 +98,18 @@ ______________________________________________________________________
 
 Tuochat supports three credential back-ends, in order of preference:
 
-1. **OS keyring**
+1. **OS keyring**, with the optional `keyring` extra
 1. **Config file**
 1. **Environment variable**
 
 Additional properties:
 
+- Setup warns before you type a credential that would end up in a plain text file
+- On Linux and macOS the config file is readable only by you
+- Saving settings never copies a secret from the keyring or the environment into the config file
+- A `.env` in the current directory is ignored, so a cloned repository cannot redirect your credentials;
+  set `TUOCHAT_ENV_FILE` to load a file you trust
+- Online credential checks use HTTPS and do not follow redirects
 - Credentials are never hardcoded or logged
 - `tuochat config` and `/config` redact token values
 - PAT-prefix warnings apply only to PAT mode
@@ -113,8 +119,9 @@ ______________________________________________________________________
 
 ## Data at rest
 
-All conversation data is stored locally. The normal outbound connection is to your configured
-GitLab instance.
+All conversation data is stored locally. The normal outbound connections are to the provider you
+configured: OpenRouter, which passes your prompt to the company hosting the chosen model, or your GitLab
+instance. Check that your organization allows the one you use.
 
 - **Database**: SQLite3 at `data_dir/tuochat.db`
 - **Transcripts**: markdown files in `data_dir/conversations/`
@@ -201,8 +208,8 @@ ______________________________________________________________________
 
 ## What tuochat does NOT protect against
 
-- A user who intentionally shares sensitive data with Duo
-- GitLab Duo's own data handling policies
+- A user who intentionally shares sensitive data with the model
+- The data handling policies of OpenRouter, the model host, or GitLab Duo
 - Prompt injection in content fetched via `/gl file`, `/include`, or `/web`
 - File permissions on the local database and transcript files
 - Network-level interception between tuochat and your GitLab instance

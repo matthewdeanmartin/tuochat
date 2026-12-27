@@ -1,17 +1,14 @@
 [project]
 name = "tuochat"
 version = "0.8.2"
-description = "Nonagentic coding client for GitLab(tm) Duo"
+description = "Careful, non-agentic AI chat client for programmers, for OpenRouter and GitLab(tm) Duo"
 readme = "README.md"
 authors = [{ name = "Matthew Martin", email = "matthewdeanmartin@gmail.com" }]
-keywords = ["gitlab", "gitlab-duo", "coding-assistant", "llm-chat"]
+keywords = ["openrouter", "coding-assistant", "llm-chat", "gitlab-duo", "accessibility"]
 license = "MIT"
 requires-python = ">=3.11"
-dependencies = [
-    # security not optional
-    "keyring",
-    # only installed if we need it for backward compatibility
-]
+# Nothing is required. Every third-party package is an extra that the user asks for.
+dependencies = []
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -36,6 +33,9 @@ issues = "https://github.com/matthewdeanmartin/tuochat/issues/"
 
 
 [project.optional-dependencies]
+keyring = [
+    "keyring",
+]
 gitlab = [
     "python-gitlab>=6.5.0",
 ]
@@ -64,6 +64,7 @@ selfcheck = [
     "pip-audit",
 ]
 all = [
+    "keyring",
     "python-gitlab>=6.5.0",
     "jira>=3.10.5",
     "openrouter>=0.9.1; python_full_version >= '3.9.2'",
@@ -157,9 +158,7 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.sdist]
 include = [
     "tuochat/**/*.py",
-    "tuochat/skills/**/*.md",
-    "tuochat/sandbox/prompts/**/*.md",
-    "tuochat/templates/**/*.md",
+    "tuochat/**/*.md",
     "tuochat/schemas/*",
     "tuochat/py.typed",
     "/README.md", "/LICENSE",
@@ -173,9 +172,7 @@ exclude = [
 packages = ["tuochat"]
 include = [
     "tuochat/**/*.py",
-    "tuochat/skills/**/*.md",
-    "tuochat/sandbox/prompts/**/*.md",
-    "tuochat/templates/**/*.md",
+    "tuochat/**/*.md",
     "tuochat/schemas/*",
     "tuochat/py.typed",
     "/README.md", "/LICENSE",

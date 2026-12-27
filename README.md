@@ -2,9 +2,23 @@
 
 [Homepage](https://matthewdeanmartin.github.io/tuochat/) · [Documentation](https://tuochat.readthedocs.io/en/latest/) · [Source](https://github.com/matthewdeanmartin/tuochat)
 
-A GitLab Duo Chat client for programmers. This is Claude Code(TM) for the overly cautious, for people who are rightfully
-afraid of what an LLM will do who want a feature set somewhere between a text box in a browser and Claude Code(TM) or
-OpenCode.
+A careful AI chat client for programmers, for OpenRouter and GitLab Duo. This is Claude Code(TM) for the overly
+cautious, for people who are rightfully afraid of what an LLM will do who want a feature set somewhere between a text box
+in a browser and Claude Code(TM) or OpenCode. It helps you write code with AI without the bot doing it all for you.
+
+## Which AI provider?
+
+| Provider | Use it if | State |
+|---|---|---|
+| **OpenRouter** | You are choosing for yourself. One pay-as-you-go key reaches many models. | Recommended |
+| **GitLab Duo** | Your organization still has Duo Pro or Enterprise seats. | Works blind, see below |
+| **Eliza** | You want to try the interface with no account. She is a toy, not an AI. | Built in |
+
+**About GitLab Duo.** Tuochat began as a Duo client, but Duo is no longer a first-class provider. GitLab
+[removed non-agentic chat](https://docs.gitlab.com/user/gitlab_duo_chat/) from Duo Core in May 2026 and
+[no longer sells](https://docs.gitlab.com/subscriptions/subscription-add-ons/) Duo Pro or Enterprise to new customers.
+The maintainer has no Duo account any more, so Duo support is only tested against a fake server. If it breaks for you,
+please open an issue and include the output of `tuochat doctor`.
 
 This client is aggressively conservative about security.
 
@@ -54,7 +68,8 @@ Work flows
 
 Other safety features
 
-- Stdlib-only option so if your organization allows the use of python, you can run without other libraries.
+- Nothing but Python is required, so if your organization allows the use of python, you can run without other libraries.
+  Without extras you can use GitLab Duo or Eliza. OpenRouter needs the `openrouter` extra.
 - Tkinter support available without extra dependencies
 - Web support with only libraries for html-to-markdown processing.
 - Optional BagIt-based archive change detection so it is obvious when saved AI output was later edited by a human.
@@ -69,15 +84,19 @@ You will need Python 3.11 or newer.
 Three ways to install from pypi or your organization's package repo proxy. Pick one!
 
 ```bash
-uv tool install tuochat  # install development tools
-pipx install tuochat # isolated global install.
+uv tool install "tuochat[openrouter,keyring]"   # recommended
+pipx install "tuochat[openrouter,keyring]"
 ```
 
 If you can't get uv or pipx working, you can use raw pip, but it will install to your global python.
 
 ```bash
-pip install tuochat # install into system or currently active python venv
+pip install "tuochat[openrouter,keyring]" # install into system or currently active python venv
 ```
+
+Name the extras! Python packages can't turn extras on by default, so a plain `pip install tuochat` gives you the version
+with no third-party packages: no OpenRouter, and credentials kept in a plain text file. Setup warns you before it asks for
+a credential.
 
 ### Run from a git clone, without installing
 
@@ -90,12 +109,15 @@ python -m tuochat init   # first time only; asks questions in the terminal
 python -m tuochat gui    # or: python -m tuochat repl
 ```
 
-No git? Download the ZIP from the project page, unzip it, and run the commands in that folder. Without the `keyring`
-package, credentials are kept in the config file or environment variables.
+No git? Download the ZIP from the project page, unzip it, and run the commands in that folder.
+
+Run this way, tuochat has no third-party packages. That means GitLab Duo or Eliza only, because OpenRouter needs its
+package, and credentials are kept in the config file or environment variables.
 
 ### Optional extras
 
-Extras are never installed unless you name them. For example, `pipx install "tuochat[web]"` adds better web page rendering.
+The two that matter most are `openrouter` and `keyring`. Extras are never installed unless you name them, so list every
+one you want each time you install. For example, `"tuochat[openrouter,keyring,web]"` adds better web page rendering.
 [Installation](https://github.com/matthewdeanmartin/tuochat/blob/main/docs/installation.md#optional-extras) lists them all.
 
 ### Very Advanced Install: You can clone the code and build a docker images
@@ -113,23 +135,49 @@ your standards, publish it to gitlab's python package repo or other pypi compati
 
 ## Setup
 
-Run the interactive setup wizard, which covers both configuration and credentials:
+Run the interactive setup wizard:
 
 ```bash
-tuochat init   # first-time setup
+tuochat init   # first-time setup; add --force to change an existing setup
 # or
 tuochat repl   # runs init and an optional tutorial on first run
 ```
 
-The wizard prompts you to choose between a **Personal Access Token (PAT)** and **OAuth**,
-then asks whether to store the credential in the OS keyring or in the config file.
+It asks for a provider, a credential and whether you use a screen reader. That is enough to start chatting. The other
+settings are optional, and it offers to stop before asking about them. Credentials and model names are checked with the
+service as you enter them.
 
-### PAT
+Check your setup at any time. This contacts each service to test the credential, and exits with 1 if one does not work:
+
+```bash
+tuochat doctor
+```
+
+### OpenRouter
+
+Get a key from [openrouter.ai/keys](https://openrouter.ai/keys). To change it later:
+
+```bash
+tuochat openrouter login
+```
+
+The model lives in the config file:
+
+```toml
+[openrouter]
+model = "openai/gpt-4.1-mini"
+```
+
+### GitLab Duo
+
+You need a Duo Pro or Enterprise seat, and either a Personal Access Token (PAT) or an OAuth application.
+
+#### PAT
 
 Create a PAT at **User / Preferences / Access Tokens** with the `ai_features` scope. Paste it
 when the wizard asks.
 
-### OAuth
+#### OAuth
 
 Create an application at **User / Preferences / Applications / Add New**. Set the redirect URI
 to `http://127.0.0.1:8765/callback` (or whatever port you like — just match it in the env var
@@ -145,7 +193,7 @@ export TUOCHAT_OAUTH_REDIRECT=http://127.0.0.1:8765/callback  # optional, this i
 
 Or omit them and the wizard will prompt for them interactively.
 
-### Auth management commands
+#### Auth management commands
 
 ```bash
 tuochat auth login    # re-run the PAT-or-OAuth / keyring-or-config picker
@@ -154,28 +202,19 @@ tuochat auth logout   # remove stored credentials
 tuochat auth refresh  # exchange a refresh token for a new access token
 ```
 
-### OpenRouter alternative
+### Using both
 
-OpenRouter works in the terminal, headless CLI, and GUI without GitLab credentials. Install its
-optional dependency, store a key, and configure at least one model:
-
-```bash
-uv tool install "tuochat[openrouter]"
-tuochat openrouter login
-```
-
-```toml
-[openrouter]
-model = "openai/gpt-4.1-mini"
-```
-
-Select it with `/model openrouter`, `--model openrouter`, or the GUI Model menu.
+OpenRouter is used when both are set up. Change that with `default_model = "duo"` under `[chat]` in the config file, or
+pick one per run with `--model duo`. In a chat, use `/model duo` or the GUI Model menu.
 
 ### Environment variable reference
 
-All settings can be supplied via environment instead of the config file:
+Credentials can be supplied via environment instead of the config file:
 
 ```bash
+OPENROUTER_API_KEY=<sk-or-…>
+OPENROUTER_MODEL=openai/gpt-4.1-mini
+
 TUOCHAT_GITLAB_HOST=https://gitlab.com
 TUOCHAT_GITLAB_TOKEN=<glpat-…>          # PAT path
 
@@ -184,12 +223,21 @@ TUOCHAT_OAUTH_SECRET=<app-secret>
 TUOCHAT_OAUTH_REDIRECT=http://127.0.0.1:8765/callback
 ```
 
+A `.env` file in the current directory is **not** loaded, because a repository you cloned could use one to send your key
+to somebody else's server. To load a file you wrote yourself, set `TUOCHAT_ENV_FILE` to its path.
+
 ## Usage
 
 Start the interactive chat:
 
 ```bash
-tuochat chat
+tuochat repl
+```
+
+Ask one question from a script or the shell. `tuochat chat` on its own only prints help:
+
+```bash
+tuochat chat new "What does this function do?" --include src/auth.py
 ```
 
 Start the minimal Tkinter GUI:
@@ -221,8 +269,9 @@ To exit the chat, `/quit`, or `/exit`.
 
 ## Features
 
-- **Zero third-party runtime dependencies** (on Python 3.11+).
+- **No required third-party dependencies** (on Python 3.11+). OpenRouter and OS keyring support are optional extras.
 - **Streaming support**: See responses as they are generated.
+- **Honest about broken answers**: If a reply is cut off, tuochat says so, saves it as partial, and scripts get exit code 1.
 - **Persistent history**: Conversations are saved locally in SQLite.
 - **Fast and lightweight**: Minimal overhead, built with standard libraries.
 
@@ -278,6 +327,6 @@ GitLab is a trademark of GitLab.
 
 ChatGPT is trademark of OpenAI.
 
-Claud Code is trademark of Anthropic.
+Claude Code is trademark of Anthropic.
 
-Tuochat is not endorsed or related to GitLab, OpenAI, Anthropic or any person or organization.
+Tuochat is not endorsed or related to GitLab, OpenRouter, OpenAI, Anthropic or any person or organization.

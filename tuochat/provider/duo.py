@@ -40,6 +40,11 @@ def report_http_error(status_code: int, message: str) -> None:
         logger.error(message, extra={"winlog_event_id": winlog.EV_AUTHZ_FAILURE})
 
 
+# How long one WebSocket read may block before cancel and deadline are checked.
+STREAM_POLL_SECONDS = 0.3
+# How long to keep looking for the rest of an answer after its stream broke.
+RECOVERY_WAIT_SECONDS = 30
+
 AI_COMPLETION_SUBSCRIPTION = """\
 subscription aiCompletionResponse(
   $userId: UserID
@@ -167,6 +172,7 @@ class ChatDiagnostics:
     poll_max_delay: float = 10.0
     subscription_id: str | None = None
     request_id: str | None = None
+    question_submitted: bool = False  # True once GitLab may have received the question
     fallback_reason: str | None = None
     partial_response: str = ""
     poll_attempts: int = 0
@@ -245,6 +251,8 @@ class DuoProvider:
         self.user_info: DuoUserInfo | None = None
         self.last_chat_diagnostics: ChatDiagnostics | None = None
         self.duo_chat_model_support: DuoChatModelSupport | None = None
+        # Why the last answer is missing its end, or None when it is complete.
+        self.last_incomplete_reason: str | None = None
 
     def timeout_summary(self) -> dict[str, float]:
         """Return the active timeout settings."""
@@ -311,7 +319,7 @@ class DuoProvider:
         except urllib.error.HTTPError as e:
             error_body = e.read().decode("utf-8", errors="replace")
             report_http_error(e.code, f"GraphQL request failed ({e.code}): {error_body}")
-            raise DuoAPIError(f"GraphQL request failed ({e.code}): {error_body}") from e
+            raise DuoAPIError(f"GraphQL request failed ({e.code}): {error_body}", status_code=e.code) from e
 
     def rest_get(self, path: str) -> dict[str, Any]:
         """GET a REST API endpoint."""
@@ -324,7 +332,7 @@ class DuoProvider:
         except urllib.error.HTTPError as e:
             error_body = e.read().decode("utf-8", errors="replace")
             report_http_error(e.code, f"REST request failed ({e.code}): {error_body}")
-            raise DuoAPIError(f"REST request failed ({e.code}): {error_body}") from e
+            raise DuoAPIError(f"REST request failed ({e.code}): {error_body}", status_code=e.code) from e
 
     # --- Discovery & validation ---
 
@@ -343,7 +351,7 @@ class DuoProvider:
             return self.user_info
 
         result = self.graphql(CURRENT_USER_QUERY)
-        user = result.get("data", {}).get("currentUser", {})
+        user = (result.get("data") or {}).get("currentUser") or {}
         if not user:
             errors = result.get("errors", [])
             msg = errors[0].get("message", "Unknown error") if errors else "No currentUser in response"
@@ -422,6 +430,28 @@ class DuoProvider:
 
     # --- Chat ---
 
+    def explain_refusal(self, message: str) -> str:
+        """Add the likely cause when GitLab says this account has no Duo Chat."""
+        if self.user_info is not None and not self.user_info.duo_chat_available:
+            return (
+                f"{message} (GitLab reports that Duo Chat is not available to this account. "
+                "Non-agentic chat now needs a Duo Pro or Enterprise seat; `tuochat init --force` can switch to OpenRouter.)"
+            )
+        return message
+
+    def submitted_request_id(self, result: dict[str, Any]) -> str:
+        """Return the request ID from an aiAction result, or raise with GitLab's own explanation."""
+        if result.get("errors"):
+            messages = "; ".join(str(item.get("message", item)) for item in result["errors"])
+            raise DuoAPIError(self.explain_refusal(f"GitLab refused the chat request: {messages}"))
+        action = (result.get("data") or {}).get("aiAction") or {}
+        if action.get("errors"):
+            raise DuoAPIError(self.explain_refusal(f"aiAction errors: {action['errors']}"))
+        request_id = action.get("requestId")
+        if not request_id:
+            raise DuoAPIError(self.explain_refusal("No requestId returned from aiAction"))
+        return str(request_id)
+
     def chat_streaming(
         self,
         question: str,
@@ -498,18 +528,13 @@ class DuoProvider:
             }
             if additional_context:
                 variables["additionalContext"] = additional_context
-            result = self.graphql(self.resolve_ai_action_mutation(duo_model), variables)
+            mutation = self.resolve_ai_action_mutation(duo_model)
+            diagnostics.question_submitted = True
+            result = self.graphql(mutation, variables)
             diagnostics.add_event("ai_action_result", result)
-
-            errors = result.get("data", {}).get("aiAction", {}).get("errors", [])
-            if errors:
-                raise DuoAPIError(f"aiAction errors: {errors}")
-
-            request_id = result.get("data", {}).get("aiAction", {}).get("requestId")
+            request_id = self.submitted_request_id(result)
             diagnostics.request_id = request_id
             logger.debug("aiAction requestId: %s", request_id)
-            if not request_id:
-                raise DuoAPIError("No requestId returned from aiAction")
 
             # Stream response chunks from GraphqlChannel.
             # Each intermediate chunk is *cumulative* (the full response
@@ -519,12 +544,13 @@ class DuoProvider:
             # emitted.  The final chunk (chunkId=null) carries the full
             # response.
             #
-            # Use a short socket timeout so we can poll the cancel callback
-            # between reads.  This lets Ctrl+C break out promptly even on
-            # Windows where signals don't interrupt blocking socket calls.
-            cancel_poll_interval = 0.3  # seconds
-            if cancel is not None:
-                ws.set_recv_timeout(cancel_poll_interval)
+            # Use a short socket timeout so we can check the cancel callback
+            # and the deadline between reads.  This lets Ctrl+C break out
+            # promptly even on Windows where signals don't interrupt blocking
+            # socket calls.
+            ws.set_recv_timeout(STREAM_POLL_SECONDS)
+            last_activity = time.monotonic()
+            cut_off: str | None = None
 
             accumulated = ""
             next_expected = 1  # next chunkId we want to process
@@ -570,12 +596,21 @@ class DuoProvider:
                     diagnostics.add_event("cancelled", "user requested cancellation")
                     break
 
+                # Pings do not count: only answer text resets the clock.
+                if time.monotonic() - last_activity > self.timeout:
+                    cut_off = f"timed out after {self.timeout}s without any new text"
+                    break
+
                 try:
                     raw = ws.recv()
                 except TimeoutError:
-                    # Short-timeout expired — loop back to check cancel()
+                    # Short-timeout expired — loop back to check cancel() and the deadline
                     continue
+                except OSError as exc:
+                    cut_off = f"the connection failed ({exc})"
+                    break
                 if raw is None:
+                    cut_off = "the connection closed early"
                     break
                 diagnostics.add_event("websocket_message", raw)
 
@@ -591,6 +626,7 @@ class DuoProvider:
                 if msg_type == "disconnect":
                     reason = data.get("reason", "unknown")
                     logger.warning("Action Cable disconnect: %s", reason)
+                    cut_off = f"GitLab closed the connection ({reason})"
                     break
 
                 # Extract aiCompletionResponse from GraphqlChannel message
@@ -605,9 +641,10 @@ class DuoProvider:
                 if not ai_resp:
                     continue
 
+                last_activity = time.monotonic()
                 ai_errors = ai_resp.get("errors")
                 if ai_errors:
-                    raise DuoAPIError(f"Chat stream error: {ai_errors}")
+                    raise DuoAPIError(self.explain_refusal(f"Chat stream error: {ai_errors}"))
 
                 content = ai_resp.get("content") or ""
                 chunk_id = ai_resp.get("chunkId")
@@ -643,11 +680,51 @@ class DuoProvider:
                     yield from emit_sequential_chunk(pending.pop(next_expected))
                     next_expected += 1
 
-            # Unsubscribe
-            ws.send(json_dumps({"command": "unsubscribe", "identifier": identifier}))
+            if cut_off is None:
+                # The answer is already complete, so a failed goodbye does not matter.
+                with contextlib.suppress(OSError):
+                    ws.send(json_dumps({"command": "unsubscribe", "identifier": identifier}))
+                return
 
+            # The first chunk is held back until a second one shows which mode
+            # the server uses, so it may not have been emitted yet.
+            for chunk in buffered_chunks:
+                accumulated += chunk
+                yield chunk
+            diagnostics.partial_response = accumulated
+            diagnostics.add_event("stream_cut_off", cut_off)
         finally:
             ws.close()
+
+        yield from self.finish_cut_off_answer(request_id, accumulated, cut_off, diagnostics, cancel)
+
+    def finish_cut_off_answer(
+        self,
+        request_id: str,
+        received: str,
+        cut_off: str,
+        diagnostics: ChatDiagnostics,
+        cancel: Callable[[], bool] | None,
+    ) -> Generator[str, None, None]:
+        """Fetch the rest of an interrupted answer by request ID, without asking the question again."""
+        try:
+            answer = self.poll_for_answer(
+                request_id, diagnostics, max_wait=min(self.timeout, RECOVERY_WAIT_SECONDS), cancel=cancel
+            )
+        except (DuoAPIError, OSError) as exc:
+            diagnostics.add_event("recovery_failed", str(exc))
+            answer = None
+
+        if answer and answer.startswith(received):
+            diagnostics.partial_response = answer
+            if len(answer) > len(received):
+                yield answer[len(received) :]
+            return
+        if cancel is not None and cancel():
+            return
+        if not received:
+            raise DuoAPIError(f"No answer arrived: {cut_off}")
+        self.last_incomplete_reason = cut_off
 
     def chat_polling(
         self,
@@ -675,22 +752,35 @@ class DuoProvider:
 
         result = self.graphql(self.resolve_ai_action_mutation(duo_model), variables)
         diagnostics.add_event("ai_action_result", result)
-        errors = result.get("data", {}).get("aiAction", {}).get("errors", [])
-        if errors:
-            raise DuoAPIError(f"aiAction errors: {errors}")
-
-        request_id = result.get("data", {}).get("aiAction", {}).get("requestId")
+        request_id = self.submitted_request_id(result)
         diagnostics.request_id = request_id
-        if not request_id:
-            raise DuoAPIError("No requestId returned from aiAction")
 
-        # Poll for the response with exponential backoff
+        answer = self.poll_for_answer(request_id, diagnostics, max_wait=self.timeout)
+        if answer is None:
+            raise DuoAPIError(f"Timed out waiting for response after {self.timeout}s")
+        return answer
+
+    def poll_for_answer(
+        self,
+        request_id: str,
+        diagnostics: ChatDiagnostics,
+        *,
+        max_wait: float,
+        cancel: Callable[[], bool] | None = None,
+    ) -> str | None:
+        """Poll with exponential backoff for a finished answer; None when it never shows up."""
         delay = 1.0
         max_delay = 10.0
         elapsed = 0.0
 
-        while elapsed < self.timeout:
-            time.sleep(delay)
+        while elapsed < max_wait:
+            slept = 0.0
+            while slept < delay:
+                if cancel is not None and cancel():
+                    return None
+                step = min(STREAM_POLL_SECONDS, delay - slept)
+                time.sleep(step)
+                slept += step
             elapsed += delay
             diagnostics.poll_attempts += 1
             diagnostics.poll_elapsed_seconds = elapsed
@@ -704,16 +794,16 @@ class DuoProvider:
             )
             diagnostics.add_event("poll_result", poll_result)
 
-            nodes = poll_result.get("data", {}).get("aiMessages", {}).get("nodes", [])
+            nodes = ((poll_result.get("data") or {}).get("aiMessages") or {}).get("nodes") or []
             if nodes:
-                content = nodes[0].get("content", "")
+                content = nodes[0].get("content") or ""
                 diagnostics.partial_response = content
                 return content
 
             delay = min(delay * 2, max_delay)
             logger.debug("Polling for response (%.1fs elapsed)...", elapsed)
 
-        raise DuoAPIError(f"Timed out waiting for response after {self.timeout}s")
+        return None
 
     def reset_conversation(self) -> None:
         """Tell the Duo backend to clear its server-side conversation history.
@@ -730,7 +820,7 @@ class DuoProvider:
         }
         try:
             result = self.graphql(AIACTION_MUTATION, variables)
-            errors = result.get("data", {}).get("aiAction", {}).get("errors", [])
+            errors = result.get("errors") or ((result.get("data") or {}).get("aiAction") or {}).get("errors")
             if errors:
                 logger.warning("reset_conversation: aiAction errors: %s", errors)
             else:
@@ -751,11 +841,14 @@ class DuoProvider:
 
         If streaming=True, yields incremental deltas via WebSocket.
         If streaming=False, yields the complete response as a single string.
-        Falls back to polling if WebSocket fails.
+        Falls back to polling if the WebSocket fails before the question was
+        sent.  Once GitLab may have the question it is never sent again.  When
+        the end of the answer is missing, ``last_incomplete_reason`` says why.
 
         *cancel* is an optional callable; when it returns True the streaming
         loop will exit promptly.
         """
+        self.last_incomplete_reason = None
         if streaming:
             try:
                 yield from self.chat_streaming(
@@ -767,6 +860,10 @@ class DuoProvider:
                 )
                 return
             except (ConnectionError, OSError) as e:
+                if self.last_chat_diagnostics is not None and self.last_chat_diagnostics.question_submitted:
+                    raise ConnectionError(
+                        f"{e} (GitLab may already have the question, so it was not sent a second time)"
+                    ) from e
                 if self.last_chat_diagnostics is not None:
                     self.last_chat_diagnostics.fallback_reason = str(e)
                     self.last_chat_diagnostics.add_event("streaming_fallback", str(e))
@@ -829,8 +926,12 @@ class DuoProvider:
         raise ConnectionError("Timed out waiting for subscription confirmation")
 
 
-class DuoAPIError(Exception):
+class DuoAPIError(RuntimeError):
     """Error from the GitLab Duo API."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def create_ssl_context() -> ssl.SSLContext:

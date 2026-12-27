@@ -35,6 +35,7 @@ from tuochat.cli.pickers import (
     select_include_candidates,
 )
 from tuochat.cli.prompts import prompt_bool, prompt_input, prompt_missing_slash_command, read_user_message
+from tuochat.cli.provider_choice import default_model, model_problem
 from tuochat.cli.rendering import (
     announce_screen_transition,
     clear_screen,
@@ -60,6 +61,7 @@ from tuochat.cli.session import (
     ReplState,
     apply_git_repo_write_here_default,
     blind_mode_enabled,
+    build_openrouter_provider,
     build_provider,
     build_store,
     copy_to_clipboard,
@@ -86,6 +88,7 @@ from tuochat.cli.session import (
     update_saved_conversation_artifacts,
 )
 from tuochat.cli.setup import (
+    SetupStopped,
     classification_limit_message,
     classification_within_max,
     is_first_run,
@@ -127,6 +130,7 @@ from tuochat.models import Conversation
 from tuochat.persistence import ConversationStore, NullConversationStore
 from tuochat.persistence.archive import check_archive_bagit_status, load_bagit_module, refresh_archive_bagit_metadata
 from tuochat.provider.duo import DuoProvider
+from tuochat.provider.eliza import ElizaProvider
 
 logger = logging.getLogger("tuochat.cli")
 
@@ -141,7 +145,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the root argparse parser."""
     parser = argparse.ArgumentParser(
         prog="tuochat",
-        description="GitLab Duo Chat client with local conversation tools",
+        description="Careful, non-agentic AI chat client with local conversation tools",
         epilog=(
             "Many REPL slash commands also have top-level equivalents. Use `tuochat convo ...`, `tuochat archive ...`, `tuochat context ...`, and `tuochat headless ...`."
         ),
@@ -421,7 +425,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 config_path=str(global_options.config_path) if global_options.config_path is not None else None,
                 force=True,
             )
-            print("Setup complete. Start chatting with `tuochat chat`.")
+            print("Setup complete. Start chatting with `tuochat repl`.")
             return 0
         parser.print_help()
         return 0
@@ -1034,9 +1038,19 @@ def handle_slash_command(raw_input: str, state: ReplState) -> tuple[str | None, 
         if choice not in {"", "y", "yes"}:
             print("Setup cancelled.")
             return None, False
-        new_path = run_init_wizard(config_path=path, force=True)
+        try:
+            new_path = run_init_wizard(config_path=path, force=True)
+        except SetupStopped as exc:
+            print(exc, file=sys.stderr)
+            return None, False
         state.cfg = load_config(str(new_path))
-        state.provider = build_provider(state.cfg, timeout_override=state.timeout_override)
+        new_model = default_model(state.cfg)
+        problem = model_problem(state.cfg, new_model)
+        if problem or new_model is None:
+            print(problem, file=sys.stderr)
+        else:
+            state.active_model = new_model
+            state.provider = build_session_provider(state.cfg, new_model, timeout_override=state.timeout_override)
         state.config_path = new_path
         state.dot_timer_enabled = state.cfg.chat.dot_timer
         state.quiet = state.cfg.chat.quiet
@@ -1065,7 +1079,12 @@ def handle_slash_command(raw_input: str, state: ReplState) -> tuple[str | None, 
         if selected not in MODEL_LABELS:
             print("Usage: /model [duo|eliza|openrouter]", file=sys.stderr)
             return None, False
+        problem = model_problem(state.cfg, selected)
+        if problem:
+            print(problem, file=sys.stderr)
+            return None, False
         state.active_model = selected
+        state.provider = build_session_provider(state.cfg, selected, timeout_override=state.timeout_override)
         print(f"Active model: {MODEL_LABELS[selected]}")
         return None, False
 
@@ -1794,7 +1813,7 @@ def handle_slash_command(raw_input: str, state: ReplState) -> tuple[str | None, 
             print("Usage: /timeout [seconds]", file=sys.stderr)
             return None, False
         state.timeout_override = max(1, int(raw))
-        state.provider = build_provider(state.cfg, timeout_override=state.timeout_override)
+        state.provider = build_session_provider(state.cfg, state.active_model, timeout_override=state.timeout_override)
         print(f"Temporary timeout override set to {state.timeout_override}s for this session.")
         print_timeout_limits(state, reason="temporary override applied")
         return None, False
@@ -2273,29 +2292,36 @@ def finalize_repl_session(state: ReplState | None, store, *, include_session_tot
     execute_pending_nuke(state)
 
 
+def build_session_provider(cfg: TuochatConfig, model: str, *, timeout_override: int | None = None):
+    """Build the provider object for an interactive session."""
+    if model == "openrouter":
+        return build_openrouter_provider(cfg, timeout_override=timeout_override)
+    if model == "eliza":
+        return ElizaProvider()
+    return build_provider(cfg, timeout_override=timeout_override)
+
+
 def cmd_chat(cfg: TuochatConfig, args: Any) -> int:
     """Interactive chat REPL."""
     from tuochat import winlog  # noqa: PLC0415
 
     cfg = maybe_run_first_run_setup(cfg, config_path=args.config if hasattr(args, "config") else None)
-    warnings = cfg.validate()
-    if warnings:
-        for w in warnings:
-            print(f"Warning: {w}", file=sys.stderr)
-
-    if not cfg.gitlab.host or not cfg.gitlab.token:
-        print("Error: GitLab host and token must be configured.", file=sys.stderr)
-        print("  Set TUOCHAT_GITLAB_HOST and TUOCHAT_GITLAB_TOKEN env vars,", file=sys.stderr)
-        print(f"  or create {cfg.config_file}", file=sys.stderr)
+    active_model = getattr(args, "model", None) or default_model(cfg)
+    problem = model_problem(cfg, active_model)
+    if problem or active_model is None:
+        print(f"Error: {problem}", file=sys.stderr)
         winlog.report_event(
             winlog.EV_CONFIG_MISSING_REQUIRED,
-            "tuochat CLI startup aborted: GitLab host or token not configured.",
+            f"tuochat CLI startup aborted: provider {active_model!r} is not usable.",
             logging.ERROR,
         )
         return 1
+    if active_model != "eliza":
+        for w in cfg.validate():
+            print(f"Warning: {w}", file=sys.stderr)
 
     timeout_override = getattr(args, "timeout", None)
-    provider = build_provider(cfg, timeout_override=timeout_override)
+    provider = build_session_provider(cfg, active_model, timeout_override=timeout_override)
 
     state: ReplState | None = None
     store = build_store(cfg)
@@ -2328,7 +2354,7 @@ def cmd_chat(cfg: TuochatConfig, args: Any) -> int:
         mask_output=cfg.chat.mask_output,
         dot_timer_enabled=cfg.chat.dot_timer,
         no_code_mode=False,
-        active_model="duo",
+        active_model=active_model,
         active_system_prompt_sources=prompt_sources,
         command_log=[],
         local_writes_enabled=not no_write_enabled(cfg),
@@ -2440,8 +2466,10 @@ def pick_conversation_id(store: ConversationStore | NullConversationStore, promp
 def cmd_resume(cfg, args) -> int:
     """Resume a past conversation."""
     cfg = maybe_run_first_run_setup(cfg, config_path=args.config if hasattr(args, "config") else None)
-    if not cfg.gitlab.host or not cfg.gitlab.token:
-        print("Error: GitLab host and token must be configured.", file=sys.stderr)
+    active_model = getattr(args, "model", None) or default_model(cfg)
+    problem = model_problem(cfg, active_model)
+    if problem or active_model is None:
+        print(f"Error: {problem}", file=sys.stderr)
         return 1
 
     state: ReplState | None = None
@@ -2467,7 +2495,7 @@ def cmd_resume(cfg, args) -> int:
         # Load messages
         conv.messages = store.get_messages(conv_id)
 
-        provider = build_provider(cfg)
+        provider = build_session_provider(cfg, active_model)
         state = ReplState(
             conv=conv,
             store=store,
@@ -2485,7 +2513,7 @@ def cmd_resume(cfg, args) -> int:
             mask_output=cfg.chat.mask_output,
             dot_timer_enabled=cfg.chat.dot_timer,
             no_code_mode=False,
-            active_model="duo",
+            active_model=active_model,
             active_system_prompt_sources=(
                 ["saved conversation prompt (embedded in transcript)"] if conv.system_prompt else []
             ),

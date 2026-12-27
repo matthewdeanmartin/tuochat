@@ -229,16 +229,27 @@ def mock_sock():
     return MagicMock(spec=socket.socket)
 
 
-def test_ws_recv_exact_drains_buffer(mock_sock):
+def test_ws_fill_buffer_uses_bytes_it_already_has(mock_sock):
     ws = WebSocketClient("ws://example.com")
     ws.sock = mock_sock
     ws.recv_buffer.extend(b"hello")
 
-    # Request 3 bytes
-    data = ws.recv_exact(3)
-    assert data == b"hel"
-    assert ws.recv_buffer == b"lo"
+    ws.fill_buffer(3)
+
+    assert ws.recv_buffer == b"hello"
     mock_sock.recv.assert_not_called()
+
+
+def test_ws_timeout_inside_a_frame_does_not_lose_bytes(mock_sock):
+    ws = WebSocketClient("ws://example.com")
+    ws.sock = mock_sock
+    mock_sock.recv.side_effect = [b"\x81\x05", b"he", TimeoutError(), b"llo"]
+
+    with pytest.raises(TimeoutError):
+        ws.recv()
+
+    assert ws.recv() == "hello"
+    assert ws.recv_buffer == b""
 
 
 def test_ws_recv_large_frame_126(mock_sock):

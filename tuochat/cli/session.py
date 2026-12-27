@@ -43,6 +43,7 @@ from tuochat.models import Conversation, ConversationSearchResult, Message
 from tuochat.observability import ObservabilityRow, utc_now_iso
 from tuochat.persistence import ConversationStore, NullConversationStore
 from tuochat.persistence.archive import sync_conversation_artifacts as archive_sync_conversation_artifacts
+from tuochat.provider import incomplete_reason
 from tuochat.provider.duo import DuoProvider
 from tuochat.provider.eliza import ElizaProvider
 from tuochat.provider.openrouter import OpenRouterAPIError, OpenRouterProvider, OpenRouterUnavailableError
@@ -401,11 +402,13 @@ def is_timeout_error(exc: BaseException) -> bool:
     return "timed out" in message or "timeout" in message
 
 
-def build_openrouter_provider(cfg: TuochatConfig, *, model_override: str | None = None) -> OpenRouterProvider:
+def build_openrouter_provider(
+    cfg: TuochatConfig, *, model_override: str | None = None, timeout_override: int | None = None
+) -> OpenRouterProvider:
     """Construct an OpenRouter provider from the active config."""
     if not cfg.openrouter.api_key:
         raise OpenRouterAPIError(
-            "OpenRouter API key is not configured. Set OPENROUTER_API_KEY or run `tuochat openrouter login`."
+            "OpenRouter API key is not configured. Run `tuochat init`, or set OPENROUTER_API_KEY and OPENROUTER_MODEL."
         )
     models: list[str]
     models = [model_override] if model_override else cfg.openrouter.effective_models()
@@ -418,7 +421,7 @@ def build_openrouter_provider(cfg: TuochatConfig, *, model_override: str | None 
         base_url=cfg.openrouter.base_url,
         http_referer=cfg.openrouter.http_referer or None,
         x_title=cfg.openrouter.x_title or None,
-        timeout=cfg.chat.timeout,
+        timeout=timeout_override if timeout_override is not None else cfg.chat.timeout,
     )
 
 
@@ -756,7 +759,7 @@ def print_virtual_file_notice(state: ReplState) -> None:
         print("Named files written to central archive (write-here mode is off).")
         print("  To write files into the current directory next time:")
         print("    /write-here-mode on          (toggle for this session)")
-        print("    tuochat chat --cwd .          (pin the working directory for headless use)")
+        print("    tuochat chat new --cwd .      (pin the working directory for headless use)")
 
 
 def latest_assistant_message(conv: Conversation) -> str | None:
@@ -973,6 +976,68 @@ def provider_for_attempt(state: ReplState, *, timeout_multiplier: int = 1) -> Du
     return build_provider(state.cfg, timeout_override=effective_timeout)
 
 
+class ScreenPrinter:
+    """Print streamed text with the session's secret masking and no-code mode applied."""
+
+    def __init__(self, state: ReplState) -> None:
+        self.state = state
+        self.known_secrets = known_secret_values(state.cfg)
+        self.received = ""
+        self.shown = ""
+
+    def print_up_to(self, text: str) -> None:
+        """Print the part of ``text`` that is not on screen yet."""
+        if len(text) > len(self.shown):
+            print(text[len(self.shown) :], end="", flush=True)
+            self.shown = text
+
+    def feed(self, chunk: str) -> None:
+        """Add a chunk, holding back a tail that could still turn out to be a secret."""
+        self.received += chunk
+        self.print_up_to(
+            stream_safe_display_length(
+                self.received,
+                mask_output=self.state.mask_output,
+                no_code_mode=self.state.no_code_mode,
+                known_secrets=self.known_secrets,
+            )
+        )
+
+    def finish(self) -> None:
+        """Print whatever was held back, then say if anything was hidden."""
+        text, sensitive_masked, code_masked = display_text(
+            self.received,
+            mask_output=self.state.mask_output,
+            no_code_mode=self.state.no_code_mode,
+            known_secrets=self.known_secrets,
+        )
+        self.print_up_to(text)
+        print()
+        print()
+        if sensitive_masked:
+            print_mask_notice(self.state)
+        if code_masked:
+            print_no_code_mode_notice(self.state)
+
+
+def print_cut_off_warning(reason: str) -> None:
+    """Make it obvious that the end of an answer is missing."""
+    print(f"[WARNING: this answer is incomplete: {reason}.]", file=sys.stderr)
+    print("[It was saved as a partial answer. Use /retry to ask again.]", file=sys.stderr)
+
+
+def offer_sandbox(state: ReplState, response: str) -> None:
+    """Offer to run a JavaScript or Lua block when the sandbox extras are installed."""
+    if not getattr(state, "code_interpreter_enabled", True):
+        return
+    try:
+        from tuochat.sandbox.integration import handle_sandbox_response
+
+        handle_sandbox_response(response, state)
+    except ImportError:
+        pass  # sandbox extras not installed
+
+
 def send_chat_turn(state: ReplState, user_input: str, *, original_handler=None, sigint_handler=None) -> None:
     """Send one user turn to the provider and persist the result."""
     from tuochat.models import MessageStatus, Role, Usage
@@ -991,13 +1056,16 @@ def send_chat_turn(state: ReplState, user_input: str, *, original_handler=None, 
     if state.active_model == "openrouter":
         started_at = time.perf_counter()
         try:
-            openrouter_provider = build_openrouter_provider(state.cfg, model_override=state.active_openrouter_model)
+            openrouter_provider = build_openrouter_provider(
+                state.cfg, model_override=state.active_openrouter_model, timeout_override=state.timeout_override
+            )
         except (OpenRouterAPIError, OpenRouterUnavailableError, ValueError) as exc:
             print(f"\n[OpenRouter unavailable: {exc}]", file=sys.stderr)
             return
 
         history = conversation_history_for_openrouter(state)
-        chunks: list[str] = []
+        printer = ScreenPrinter(state)
+        cut_off: str | None = None
         label = MODEL_LABELS.get(state.active_model, state.active_model)
         print(f"\n{label}> ", end="", flush=True)
         try:
@@ -1008,14 +1076,22 @@ def send_chat_turn(state: ReplState, user_input: str, *, original_handler=None, 
                 history=history,
                 system_prompt=conv.system_prompt,
             ):
-                print(chunk, end="", flush=True)
-                chunks.append(chunk)
-        except OpenRouterAPIError as exc:
+                printer.feed(chunk)
+            cut_off = incomplete_reason(openrouter_provider)
+        except (OpenRouterAPIError, OpenRouterUnavailableError) as exc:
             print(f"\n[OpenRouter error: {exc}]", file=sys.stderr)
             return
-        print()
-        print()
-        full_response = "".join(chunks)
+        except KeyboardInterrupt:
+            if not printer.received:
+                print("\n[Cancelled.]", file=sys.stderr)
+                return
+            cut_off = "you stopped it"
+        printer.finish()
+        full_response = printer.received
+        if cut_off:
+            print_cut_off_warning(cut_off)
+        else:
+            offer_sandbox(state, full_response)
 
         input_tokens = estimate_tokens(outbound_input)
         output_tokens = estimate_tokens(full_response)
@@ -1043,7 +1119,11 @@ def send_chat_turn(state: ReplState, user_input: str, *, original_handler=None, 
             message_extras_json = json_dumps({"template": state.pending_template_metadata}, ensure_ascii=True)
 
         user_msg = conv.add_message(Role.USER.value, outbound_input, extras_json=message_extras_json)
-        assistant_msg = conv.add_message(Role.ASSISTANT.value, full_response, status=MessageStatus.COMPLETE.value)
+        assistant_msg = conv.add_message(
+            Role.ASSISTANT.value,
+            full_response,
+            status=MessageStatus.PARTIAL.value if cut_off else MessageStatus.COMPLETE.value,
+        )
         if conv.title is None:
             conv.title = conv.auto_title(user_input)
         state.last_user_input = user_input
@@ -1261,14 +1341,11 @@ def send_chat_turn(state: ReplState, user_input: str, *, original_handler=None, 
         if saw_no_code_output:
             print_no_code_mode_notice(state)
 
-        # Sandbox: detect executable code blocks in the response
-        if getattr(state, "code_interpreter_enabled", True):
-            try:
-                from tuochat.sandbox.integration import handle_sandbox_response
-
-                handle_sandbox_response(full_response, state)
-            except ImportError:
-                pass  # sandbox extras not installed
+        cut_off = incomplete_reason(attempt_provider)
+        if cut_off:
+            print_cut_off_warning(cut_off)
+        else:
+            offer_sandbox(state, full_response)
 
         elapsed_seconds = time.perf_counter() - started_at
         state.last_turn_elapsed_seconds = elapsed_seconds
@@ -1339,7 +1416,7 @@ def send_chat_turn(state: ReplState, user_input: str, *, original_handler=None, 
             else None
         )
         obs_req_id = obs_diagnostics.request_id if obs_diagnostics is not None else None
-        obs_status = "cancelled" if interrupted else "completed"
+        obs_status = "cancelled" if interrupted else "failed" if cut_off else "completed"
         state.store.save_observability_row(
             ObservabilityRow(
                 provider="gitlab_duo",
@@ -1354,6 +1431,7 @@ def send_chat_turn(state: ReplState, user_input: str, *, original_handler=None, 
                 first_token_at=first_token_at_iso,
                 time_to_first_token_ms=obs_ttfb_ms,
                 time_per_token_ms=obs_time_per_token,
+                error_kind="cut_off" if cut_off else None,
             )
         )
         # --- End observability recording ---
@@ -1381,7 +1459,7 @@ def send_chat_turn(state: ReplState, user_input: str, *, original_handler=None, 
         assistant_msg = conv.add_message(
             Role.ASSISTANT.value,
             full_response,
-            status=MessageStatus.PARTIAL.value if interrupted else MessageStatus.COMPLETE.value,
+            status=MessageStatus.PARTIAL.value if interrupted or cut_off else MessageStatus.COMPLETE.value,
         )
 
         if conv.title is None:

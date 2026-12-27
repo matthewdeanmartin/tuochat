@@ -11,7 +11,9 @@ def test_login_saves_keyring_secret_and_clears_config(monkeypatch, capsys):
     cfg.openrouter.api_key = "stale-config-key"
     saved_configs = []
 
-    monkeypatch.setattr(openrouter_auth_cmd, "prompt_nonempty", lambda prompt, secret: "sk-or-keyring")
+    monkeypatch.setattr(openrouter_auth_cmd, "recommend_extras", lambda config_file, for_openrouter: None)
+    monkeypatch.setattr(openrouter_auth_cmd, "prompt_openrouter_key", lambda base_url: "sk-or-keyring")
+    monkeypatch.setattr(openrouter_auth_cmd, "prompt_openrouter_model", lambda base_url: "some/model")
     monkeypatch.setattr(openrouter_auth_cmd, "keyring_available", lambda: True)
     monkeypatch.setattr(openrouter_auth_cmd, "save_api_key", lambda api_key: api_key == "sk-or-keyring")
     monkeypatch.setattr(openrouter_auth_cmd, "save_config", saved_configs.append)
@@ -26,7 +28,9 @@ def test_login_falls_back_to_config_when_keyring_is_unavailable(monkeypatch, cap
     cfg = TuochatConfig()
     saved_configs = []
 
-    monkeypatch.setattr(openrouter_auth_cmd, "prompt_nonempty", lambda prompt, secret: "sk-or-config")
+    monkeypatch.setattr(openrouter_auth_cmd, "recommend_extras", lambda config_file, for_openrouter: None)
+    monkeypatch.setattr(openrouter_auth_cmd, "prompt_openrouter_key", lambda base_url: "sk-or-config")
+    monkeypatch.setattr(openrouter_auth_cmd, "prompt_openrouter_model", lambda base_url: "some/model")
     monkeypatch.setattr(openrouter_auth_cmd, "keyring_available", lambda: False)
     monkeypatch.setattr(openrouter_auth_cmd, "save_api_key", lambda api_key: False)
     monkeypatch.setattr(openrouter_auth_cmd, "save_config", saved_configs.append)

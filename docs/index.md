@@ -1,7 +1,11 @@
 # tuochat
 
-Tuochat is a GitLab Duo Chat client for developers who want AI assistance in the terminal (or a
+Tuochat is a careful AI chat client for developers who want AI assistance in the terminal (or a
 minimal GUI) with an explicit emphasis on safety, accessibility, and records keeping.
+
+It works with **OpenRouter**, which is recommended for personal use, and with **GitLab Duo** for
+organizations that still have Duo Pro or Enterprise seats. GitLab is withdrawing the kind of chat that
+tuochat uses, and the maintainer can no longer test Duo live.
 
 It sits between a browser chat window and a fully agentic coding tool: you get a rich workflow -
 interactive `repl`, automation-friendly `chat` commands, file and web attachments, conversation
@@ -14,7 +18,7 @@ ______________________________________________________________________
 
 - **Non-agentic** - no tools, no loops, no file editing by the LLM
 - **Interactive REPL and automation CLI** - `tuochat repl` for live work, `tuochat chat ...` for one-shot runs
-- **Streaming responses** via WebSocket
+- **Streaming responses**, with a clear warning when an answer was cut off
 - **Persistent conversation history** in local SQLite, fully searchable
 - **File and web attachments** - single files, directory maps, code bundles, and safe web-page fetch/attach
 - **GitLab integration** - attach issues, MRs, and repo files as silent context

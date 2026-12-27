@@ -72,7 +72,7 @@ def run_eliza_tutorial_practice() -> None:
     eliza = ElizaProvider()
     backend = get_backend()
     print()
-    print("Eliza is a simple pattern-matching bot — not Duo, not AI.")
+    print("Eliza is a simple pattern-matching bot — not an AI.")
     print("She is here so you can try the interface without any network connection.")
     print()
 
@@ -93,7 +93,7 @@ def run_eliza_tutorial_practice() -> None:
         print(chunk, end="", flush=True)
     print()
     print()
-    print("That was Eliza. When you are ready, switch to Duo with `/model duo`.")
+    print("That was Eliza. When you are ready, switch to a real AI with `/model openrouter` or `/model duo`.")
 
 
 def print_tutorial_picker() -> None:

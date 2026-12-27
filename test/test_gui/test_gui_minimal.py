@@ -224,13 +224,16 @@ def test_next_model_toggle_cycles_through_all_providers():
     assert next_model_toggle_label("openrouter") == "Use Duo"
 
 
-def test_configured_gui_model_prefers_duo_when_both_are_available():
+def test_configured_gui_model_prefers_openrouter_when_both_are_available():
     cfg = TuochatConfig()
     cfg.gitlab.host = "https://gitlab.example.com"
     cfg.gitlab.token = "glpat-test"
     cfg.openrouter.api_key = "sk-or-test"
     cfg.openrouter.model = "openai/gpt-4.1-mini"
 
+    assert configured_gui_model(cfg) == "openrouter"
+
+    cfg.chat.default_model = "duo"
     assert configured_gui_model(cfg) == "duo"
 
 

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -20,7 +21,7 @@ def build_parser() -> SmartParser:
     """Build the root argparse parser without importing the full REPL stack."""
     parser = SmartParser(
         prog="tuochat",
-        description="GitLab Duo Chat client with local conversation tools",
+        description="Careful, non-agentic AI chat client with local conversation tools",
         epilog=(
             "Many REPL slash commands also have top-level equivalents. Use `tuochat convo ...`, `tuochat archive ...`, `tuochat context ...`, and `tuochat headless ...`."
         ),
@@ -71,11 +72,19 @@ def build_parser() -> SmartParser:
             help="Output format: markdown (default, LLM-friendly) or json (machine-readable)",
         )
 
+    def add_model_argument(command_parser: argparse.ArgumentParser) -> None:
+        command_parser.add_argument(
+            "--model",
+            choices=("openrouter", "duo", "eliza"),
+            help="AI provider to use (default: the one set up with `tuochat init`)",
+        )
+
     def add_chat_session_arguments(command_parser: argparse.ArgumentParser) -> None:
         command_parser.add_argument("--prompt", "-p", help="System prompt for this conversation")
         command_parser.add_argument("--resource-id", "-r", help="GitLab project/group GID for context")
         command_parser.add_argument("--no-stream", action="store_true", help="Use polling instead of streaming")
         command_parser.add_argument("--timeout", type=int, help="Override request timeout for this chat session")
+        add_model_argument(command_parser)
 
     def add_headless_arguments(command_parser: argparse.ArgumentParser, *, include_system_prompt: bool) -> None:
         command_parser.add_argument("message", nargs="?", help="Prompt text")
@@ -90,11 +99,11 @@ def build_parser() -> SmartParser:
         command_parser.add_argument("--var", action="append", default=[], help="Template variable as NAME=value")
         command_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
         command_parser.add_argument("--output-file", type=Path, help="Write the final response text to a file")
-        command_parser.add_argument("--no-stream", action="store_true", help="Disable stdout streaming")
-        command_parser.add_argument("--timeout", type=int, help="Override the provider timeout")
         command_parser.add_argument(
-            "--model", choices=("duo", "eliza", "openrouter"), default="duo", help="Model to use"
+            "--no-stream", action="store_true", help="Ask the provider for the whole answer at once"
         )
+        command_parser.add_argument("--timeout", type=int, help="Override the provider timeout")
+        add_model_argument(command_parser)
         if include_system_prompt:
             command_parser.add_argument("--system-prompt", help="System prompt for the new conversation")
             command_parser.add_argument("--resource-id", help="GitLab project/group GID for context")
@@ -114,14 +123,11 @@ def build_parser() -> SmartParser:
         command_parser.add_argument("--template", help="Render a discovered template by name or path")
         command_parser.add_argument("--var", action="append", default=[], help="Template variable as NAME=value")
         command_parser.add_argument("--output-file", type=Path, help="Write the response text to a file")
-        command_parser.add_argument("--no-stream", action="store_true", help="Disable stdout streaming")
-        command_parser.add_argument("--timeout", type=int, help="Override the provider timeout")
         command_parser.add_argument(
-            "--model",
-            choices=("duo", "eliza", "openrouter"),
-            default="duo",
-            help="Model to use (default: duo)",
+            "--no-stream", action="store_true", help="Ask the provider for the whole answer at once"
         )
+        command_parser.add_argument("--timeout", type=int, help="Override the provider timeout")
+        add_model_argument(command_parser)
         command_parser.add_argument(
             "--cwd", type=Path, help="Override the working directory for this turn (saved back to conversation)"
         )
@@ -206,7 +212,7 @@ def build_parser() -> SmartParser:
         repl_p = subparsers.add_parser(
             repl_name,
             help="Start the interactive REPL",
-            description="Interactive GitLab Duo Chat REPL",
+            description="Interactive chat REPL",
         )
         repl_p.set_defaults(command_key="repl")
         add_chat_session_arguments(repl_p)
@@ -225,9 +231,9 @@ def build_parser() -> SmartParser:
         help="Output format",
     )
 
-    init_parser = subparsers.add_parser("init", help="Create a starter config file")
+    init_parser = subparsers.add_parser("init", help="Set up an AI provider and settings")
     init_parser.set_defaults(command_key="init")
-    init_parser.add_argument("--force", action="store_true", help="Overwrite an existing config file")
+    init_parser.add_argument("--force", action="store_true", help="Update an existing config file")
 
     auth_parser = subparsers.add_parser("auth", help="Manage GitLab credentials (PAT or OAuth)")
     auth_subparsers = auth_parser.add_subparsers(dest="auth_action")
@@ -241,7 +247,7 @@ def build_parser() -> SmartParser:
         sub.set_defaults(command_key="auth", auth_action=action)
     auth_parser.set_defaults(command_key="auth", auth_action="login")
 
-    openrouter_parser = subparsers.add_parser("openrouter", help="Manage the OpenRouter API key (alternative to Duo)")
+    openrouter_parser = subparsers.add_parser("openrouter", help="Manage the OpenRouter API key")
     openrouter_subparsers = openrouter_parser.add_subparsers(dest="openrouter_action")
     for action, helptext in (
         ("login", "Prompt for an OpenRouter API key and store it in keyring or config"),
@@ -252,7 +258,9 @@ def build_parser() -> SmartParser:
         sub.set_defaults(command_key="openrouter", openrouter_action=action)
     openrouter_parser.set_defaults(command_key="openrouter", openrouter_action="status")
 
-    doctor_parser = subparsers.add_parser("doctor", help="Run local config and path checks")
+    doctor_parser = subparsers.add_parser(
+        "doctor", help="Check the config, and test credentials with each configured service"
+    )
     doctor_parser.set_defaults(command_key="doctor")
     add_format_argument(doctor_parser)
 
@@ -464,11 +472,33 @@ def load_config_with_cli_overrides(config_path: Path | str | GlobalOptions | Non
     return cfg
 
 
+def warn_about_ignored_dotenv() -> None:
+    """Say so when a .env in the current directory holds settings that tuochat will not trust."""
+    from tuochat.config import ignored_dotenv_path  # noqa: E402
+
+    path = ignored_dotenv_path()
+    if path is not None:
+        print(f"Note: ignoring tuochat settings in {path}.", file=sys.stderr)
+        print("  If you wrote that file yourself, set TUOCHAT_ENV_FILE to its path to load it.", file=sys.stderr)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint."""
+    from tuochat.cli.credential_prompts import SetupStopped  # noqa: E402
+
+    try:
+        return run_cli(argv)
+    except SetupStopped as exc:
+        print(exc, file=sys.stderr)
+        return 1
+
+
+def run_cli(argv: Sequence[str] | None = None) -> int:
+    """Parse arguments and run one command."""
     parser = build_parser()
     args = parser.parse_args(argv)
     global_options = global_options_from_args(args)
+    warn_about_ignored_dotenv()
     cfg = load_config_with_cli_overrides(global_options)
 
     command_key = getattr(args, "command_key", None)

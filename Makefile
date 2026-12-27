@@ -248,7 +248,7 @@ check-human: fix verify
 check: check-human
 
 .PHONY: check-ci
-check-ci: fix-ci full-verify check-all-docs
+check-ci: fix-ci full-verify check-all-docs check-dist
 
 .PHONY: full-verify
 full-verify: verify check-all-docs
@@ -358,12 +358,19 @@ gha-validate:
 
 
 .PHONY: prerelease
-prerelease: metadata-sync-check version-check dev-status-check check-all-docs test
+prerelease: metadata-sync-check version-check dev-status-check check-all-docs test check-dist
 	@echo "Pre-release checks complete"
 
 .PHONY: prerelease-llm
 prerelease-llm: metadata-sync-check version-check dev-status-check test-llm
 	@echo "Quiet pre-release checks complete"
+
+.PHONY: check-dist
+check-dist:
+	@echo "Checking that the built packages contain every package file"
+	rm -rf .build/dist-check
+	uv build --no-sources -o .build/dist-check
+	$(VENV) python scripts/check_dist.py .build/dist-check
 
 .PHONY: build-dist
 build-dist:

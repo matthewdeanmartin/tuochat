@@ -43,7 +43,8 @@ tuochat observability [--format text|json]
 ```
 
 `doctor` includes config validation, path checks, environment variables, proxy variables, `.env`
-discovery, and code-interpreter runtime readiness.
+discovery, and code-interpreter runtime readiness. It contacts each service you have a credential for and
+exits with 1 if one does not work; `--format json` lists the results under `credential_checks`.
 
 ______________________________________________________________________
 
@@ -51,6 +52,9 @@ ______________________________________________________________________
 
 `tuochat chat` is the main non-interactive interface. It is designed for scripts, CI, editor
 integrations, and one-turn automation.
+
+The answer is printed once, when it is complete. If it was cut off, the command still prints what
+arrived, but exits with 1, sets `"ok": false` and gives the reason under `errors`.
 
 ### `chat new`
 
@@ -74,9 +78,9 @@ tuochat chat new "Explain this code" --include src/auth.py
 | `--template NAME` | Render a discovered template |
 | `--var NAME=value` | Supply a template variable |
 | `--output-file PATH` | Write the final response text to a file |
-| `--no-stream` | Disable streaming |
+| `--no-stream` | Ask the provider for the whole answer at once |
 | `--timeout N` | Override request timeout |
-| `--model duo\|eliza\|openrouter` | Select the provider |
+| `--model openrouter\|duo\|eliza` | Select the provider (default: the configured one) |
 | `--cwd PATH` | Set the working directory for the turn and save it on the conversation |
 | `--format markdown\|json` | Output format |
 | `--system-prompt TEXT` | Override the system prompt |
@@ -138,7 +142,7 @@ tuochat headless ask "Explain this code" --include src/auth.py
 | `--output-file PATH` | Write the response to a file |
 | `--no-stream` | Wait for the full response before printing |
 | `--timeout N` | Request timeout in seconds |
-| `--model duo\|eliza\|openrouter` | Select the provider |
+| `--model openrouter\|duo\|eliza` | Select the provider (default: the configured one) |
 | `--system-prompt TEXT` | Override the system prompt |
 | `--resource-id GID` | Scope Duo to a GitLab project |
 

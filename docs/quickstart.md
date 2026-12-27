@@ -7,7 +7,7 @@ ______________________________________________________________________
 ## Step 1 - Install
 
 ```bash
-uv tool install tuochat
+uv tool install "tuochat[openrouter,keyring]"
 ```
 
 See [Installation](installation.md) for other methods.
@@ -24,25 +24,33 @@ tuochat init
 
 The wizard asks for:
 
-- **GitLab host** - e.g. `https://gitlab.com` or your self-managed instance URL
-- **Credential type** - Personal Access Token (PAT) or OAuth
-- **Storage** - OS keyring (recommended) or config file
+- **Provider** - OpenRouter (recommended for personal use) or GitLab Duo
+- **Credential** - an API key from [openrouter.ai/keys](https://openrouter.ai/keys), or a GitLab token
+- **Model** - for OpenRouter, a model ID such as `openai/gpt-4.1-mini`
+- **Screen reader mode** - yes or no
 
-#### PAT
+Then it saves, and offers to stop. The remaining settings are optional.
 
-Create a PAT at **User / Preferences / Access Tokens** with the `ai_features` scope.
+If the `openrouter` or `keyring` package is missing, the wizard recommends stopping to install it before
+you type a credential.
 
-#### OAuth
+#### GitLab Duo
 
-Create an application at **User / Preferences / Applications / Add New** with redirect URI
-`http://127.0.0.1:8765/callback`. Supply the app ID and secret when prompted (or via
-`TUOCHAT_OAUTH_APP_ID` / `TUOCHAT_OAUTH_SECRET` env vars before running the wizard).
+Duo needs a Duo Pro or Enterprise seat. GitLab is withdrawing this kind of chat, and tuochat's support for
+it is no longer tested live.
 
-#### Changing credentials later
+- **PAT**: create one at **User / Preferences / Access Tokens** with the `ai_features` scope.
+- **OAuth**: create an application at **User / Preferences / Applications / Add New** with redirect URI
+  `http://127.0.0.1:8765/callback`. Supply the app ID and secret when prompted (or via
+  `TUOCHAT_OAUTH_APP_ID` / `TUOCHAT_OAUTH_SECRET` env vars before running the wizard).
+
+#### Changing things later
 
 ```bash
-tuochat auth login    # re-run the credential picker
-tuochat auth status   # show what is currently configured
+tuochat init --force       # run the wizard again, keeping your current answers as defaults
+tuochat openrouter login   # change the OpenRouter key
+tuochat auth login         # change the GitLab credential
+tuochat doctor             # test every stored credential
 ```
 
 If you prefer to skip the wizard, create the config file manually. The location depends on your
@@ -54,7 +62,15 @@ platform:
 | macOS | `~/Library/Application Support/tuochat/config.toml` |
 | Windows | `%APPDATA%\tuochat\config.toml` |
 
-Minimal config (PAT path):
+Minimal config:
+
+```toml
+[openrouter]
+api_key = "sk-or-..."
+model = "openai/gpt-4.1-mini"
+```
+
+Or for GitLab Duo:
 
 ```toml
 [gitlab]
@@ -62,20 +78,6 @@ host = "https://gitlab.com"
 token = "glpat-xxxxxxxxxxxxxxxxxxxx"
 token_type = "pat"
 ```
-
-To use OpenRouter instead, install `tuochat[openrouter]`, run `tuochat openrouter login`, and set a
-model:
-
-```bash
-tuochat openrouter login
-```
-
-```toml
-[openrouter]
-model = "openai/gpt-4.1-mini"
-```
-
-Then choose it with `/model openrouter`, `--model openrouter`, or the GUI Model menu.
 
 ______________________________________________________________________
 

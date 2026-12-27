@@ -44,7 +44,7 @@ def test_cli_help(capsys):
             main()
     captured = capsys.readouterr()
     assert "usage: tuochat" in captured.out
-    assert "GitLab Duo Chat client" in captured.out
+    assert "non-agentic AI chat client" in captured.out
 
 
 def test_cli_version(capsys):

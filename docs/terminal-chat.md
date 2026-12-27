@@ -18,6 +18,7 @@ Common options:
 
 | Flag | Purpose |
 |---|---|
+| `--model NAME` | Use `openrouter`, `duo` or `eliza` instead of the configured default |
 | `--prompt "..."` | Pre-fill the system prompt |
 | `--resource-id GID` | Scope Duo to a specific GitLab project |
 | `--no-stream` | Disable streaming (wait for full response) |
@@ -113,7 +114,7 @@ Tuochat supports three providers:
 
 | Model | Description |
 |---|---|
-| `duo` | GitLab Duo Chat (default) |
+| `duo` | GitLab Duo Chat; needs a Duo Pro or Enterprise seat, no longer tested live |
 | `eliza` | Local Eliza chatbot, for testing without network access |
 | `openrouter` | Any configured OpenRouter model; requires the `openrouter` extra and an API key |
 

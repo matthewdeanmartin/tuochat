@@ -8,6 +8,13 @@ import os
 import sys
 from pathlib import Path
 
+from tuochat.cli.credential_prompts import (
+    SetupStopped,
+    prompt_gitlab_host,
+    prompt_openrouter_key,
+    prompt_openrouter_model,
+    recommend_extras,
+)
 from tuochat.cli.prompts import (
     dedupe_preserve_order,
     prompt_bool,
@@ -16,6 +23,7 @@ from tuochat.cli.prompts import (
     prompt_int,
     prompt_pick_many,
     prompt_text,
+    readprompt_input,
 )
 from tuochat.config import CURRENT_SETUP_VERSION, TuochatConfig
 from tuochat.constants import (
@@ -195,77 +203,111 @@ def print_resource_id_guidance() -> None:
     print()
 
 
-def config_requires_upgrade(path: Path) -> bool:
-    """Return True when an existing config predates the current guided setup."""
-    from tuochat.serialization import toml_load
-
-    if not path.is_file():
-        return False
-    try:
-        with open(path, "rb") as handle:
-            data = toml_load(handle)
-    except Exception:
-        return False
-    version = int(data.get("setup_version", 1))
-    chat = data.get("chat", {})
-    personalization = data.get("personalization", {})
-    classification = data.get("classification", {})
-    return (
-        version < CURRENT_SETUP_VERSION
-        or "generated_file_header_enabled" not in chat
-        or "generated_file_header_text" not in chat
-        or "tutorial_completed" not in chat
-        or "safety_check_extension_for_executable_files" not in chat
-        or ("organizations" not in classification and "organizations" not in personalization)
-        or ("markings" not in classification and "markings" not in personalization)
-        or "max_markings" not in classification
-    )
-
-
 def run_init_wizard(*, config_path: str | Path | None, force: bool) -> Path:
-    """Interactively create or update the config file."""
-    from tuochat.config import load_config, normalize_gitlab_host, save_config
+    """Interactively create or update the config file.
+
+    Only what is needed to chat is asked first; everything else is optional.
+    Raises SetupStopped when the user stops or input ends early.
+    """
+    from tuochat.config import load_config, save_config
 
     default_cfg = TuochatConfig()
     target = Path(config_path).expanduser() if config_path is not None else default_cfg.config_file
-    cfg = load_config(str(target)) if target.exists() else default_cfg
     if target.exists() and not force:
         raise FileExistsError(f"Config file already exists: {target}")
+    cfg = load_config(str(target)) if target.exists() else default_cfg
 
     print("Tuochat guided setup")
     print(f"Config file: {target}")
-    print()
 
-    host = prompt_text(
-        format_default_prompt("GitLab server URL", cfg.gitlab.host or "https://gitlab.com"),
-        default=cfg.gitlab.host or "https://gitlab.com",
-    )
-    cfg.gitlab.host = normalize_gitlab_host(host)
+    try:
+        if prompt_provider(cfg) == "openrouter":
+            set_up_openrouter(cfg, target)
+        else:
+            set_up_duo(cfg)
+    except EOFError as exc:
+        raise SetupStopped(f"Setup stopped: {exc}.") from exc
+    except KeyboardInterrupt as exc:
+        raise SetupStopped("Setup stopped.") from exc
     cfg.setup_version = CURRENT_SETUP_VERSION
-
-    # Credentials: PAT vs OAuth, and where to store them. The auth_cmd
-    # helper handles keyring vs config-file persistence so the same
-    # logic powers both first-run and `tuochat auth login`.
-    if not cfg.gitlab.token:
-        from tuochat.cli.commands.auth_cmd import interactive_login  # noqa: PLC0415
-
-        try:
-            interactive_login(cfg)
-        except Exception as exc:  # pragma: no cover - network/browser dependent
-            print(f"Credential setup failed: {exc}")
-            print("You can finish setup later with `tuochat auth login`.")
-    else:
-        print("(keeping existing token from config / environment)")
-
-    # Set sensible defaults for settings not explicitly asked
     cfg.chat.no_banner = True
 
     print()
-    print("Accessibility")
     cfg.chat.blind = prompt_bool("Enable blind-friendly / screen-reader mode?", default=cfg.chat.blind)
-    if cfg.chat.blind:
-        cfg.chat.no_banner = True
 
+    path = save_config(cfg, target)
+    print()
+    print(f"Saved config: {path}")
+    print("That is all tuochat needs. Start chatting with `tuochat repl` or `tuochat gui`.")
+    print()
+    if prompt_bool("Go through the optional settings too? (limits, warnings, classification)", default=False):
+        prompt_optional_settings(cfg)
+        path = save_config(cfg, target)
+        print()
+        print(f"Saved config: {path}")
+    print("Change settings any time with `tuochat init --force`; review them with `tuochat config`.")
+    return path
+
+
+def prompt_provider(cfg: TuochatConfig) -> str:
+    """Ask which AI provider to use and return its key."""
+    print()
+    print("Which AI provider do you want to use?")
+    print("  [1] OpenRouter - recommended for personal use. Many models, pay as you go.")
+    print("  [2] GitLab Duo - only for accounts that still have a Duo Pro or Enterprise seat.")
+    print("      GitLab is withdrawing this kind of chat, and tuochat can no longer test it live.")
+    default = "2" if cfg.duo_configured() and not cfg.openrouter_configured() else "1"
+    while True:
+        raw, ended = readprompt_input(f"provider [{default}]> ")
+        choice = raw.strip().lower()
+        if not choice and ended:
+            raise EOFError("input ended before a provider was chosen")
+        choice = choice or default
+        if choice in {"1", "openrouter"}:
+            return "openrouter"
+        if choice in {"2", "duo", "gitlab"}:
+            return "duo"
+        print("Please enter 1 or 2.", file=sys.stderr)
+
+
+def set_up_openrouter(cfg: TuochatConfig, target: Path) -> None:
+    """Collect and store what OpenRouter needs."""
+    from tuochat.cli.commands.openrouter_auth_cmd import keep_api_key  # noqa: PLC0415
+
+    recommend_extras(target, for_openrouter=True)
+    print()
+    if not (cfg.openrouter.api_key and prompt_bool("Keep the OpenRouter key you already have?", default=True)):
+        keep_api_key(cfg, prompt_openrouter_key(cfg.openrouter.base_url))
+    current = cfg.openrouter.effective_models()
+    model = prompt_openrouter_model(cfg.openrouter.base_url, current[0] if current else "")
+    if not current or model != current[0]:
+        cfg.openrouter.model = model
+        cfg.openrouter.models = []
+    cfg.chat.default_model = "openrouter"
+
+
+def set_up_duo(cfg: TuochatConfig) -> None:
+    """Collect and store what GitLab Duo needs."""
+    from tuochat.cli.commands.auth_cmd import interactive_login  # noqa: PLC0415
+    from tuochat.provider.oauth import OAuthError  # noqa: PLC0415
+
+    print()
+    previous_host = cfg.gitlab.host
+    cfg.gitlab.host = prompt_gitlab_host(previous_host or "https://gitlab.com")
+    cfg.chat.default_model = "duo"
+    same_host = cfg.gitlab.host == previous_host
+    if cfg.gitlab.token and same_host and prompt_bool("Keep the GitLab token you already have?", default=True):
+        return
+    cfg.gitlab.token = ""
+    try:
+        interactive_login(cfg)
+    except OAuthError as exc:
+        print(f"Credential setup failed: {exc}")
+        print("You can finish setup later with `tuochat auth login`.")
+
+
+def prompt_optional_settings(cfg: TuochatConfig) -> None:
+    """Ask about every setting that has a sensible default."""
     print()
     print("AI response warnings")
     cfg.chat.response_footer_warning_enabled = prompt_bool(
@@ -424,48 +466,29 @@ def run_init_wizard(*, config_path: str | Path | None, force: bool) -> Path:
         )
         cfg.chat.tutorial_completed = prompt_bool("Mark the built-in tutorial as already completed?", default=False)
 
-    path = save_config(cfg, target)
-    print()
-    print(f"Saved config: {path}")
-    print("You can review the active config later with `tuochat config`.")
-    return path
-
 
 def is_first_run(cfg: TuochatConfig, *, config_path: str | Path | None = None) -> bool:
     """Return True when no usable config or env-backed credentials exist yet."""
     has_env_credentials = bool(os.environ.get("TUOCHAT_GITLAB_HOST") and os.environ.get("TUOCHAT_GITLAB_TOKEN"))
-    has_openrouter_configuration = bool(cfg.openrouter.api_key and cfg.openrouter.effective_models())
     target = Path(config_path).expanduser() if config_path else cfg.config_file
     return (
         not target.is_file()
         and not has_env_credentials
         and not cfg.gitlab.host
         and not cfg.gitlab.token
-        and not has_openrouter_configuration
+        and not cfg.openrouter_configured()
     )
 
 
 def maybe_run_first_run_setup(cfg: TuochatConfig, *, config_path: str | Path | None = None) -> TuochatConfig:
     """Offer and run interactive setup on first use."""
-    target = Path(config_path).expanduser() if config_path else cfg.config_file
-    if is_first_run(cfg, config_path=config_path):
-        print("No Tuochat config was found, so first-run setup is starting now.")
-        path = run_init_wizard(config_path=target, force=True)
-    elif config_requires_upgrade(target):
-        print(
-            "Your config is missing newer setup fields for personalization, document classifications, or generated-file headers."
-        )
-        choice = prompt_input("Run guided setup now to update it in place? [Y/n] ").strip().lower()
-        if choice in {"", "y", "yes"}:
-            path = run_init_wizard(config_path=target, force=True)
-        else:
-            return cfg
-    else:
+    if not is_first_run(cfg, config_path=config_path):
         return cfg
-
     from tuochat.config import load_config
 
-    return load_config(str(path))
+    target = Path(config_path).expanduser() if config_path else cfg.config_file
+    print("No Tuochat config was found, so first-run setup is starting now.")
+    return load_config(str(run_init_wizard(config_path=target, force=True)))
 
 
 def should_offer_first_run_tutorial(cfg: TuochatConfig) -> bool:
@@ -474,10 +497,10 @@ def should_offer_first_run_tutorial(cfg: TuochatConfig) -> bool:
 
 
 __all__ = [
+    "SetupStopped",
     "classification_limit_message",
     "classification_rank_map",
     "classification_within_max",
-    "config_requires_upgrade",
     "format_default_prompt",
     "get_valid_classifications",
     "is_first_run",
@@ -488,5 +511,7 @@ __all__ = [
     "prompt_classification",
     "resolve_classification_choice",
     "run_init_wizard",
+    "set_up_duo",
+    "set_up_openrouter",
     "should_offer_first_run_tutorial",
 ]

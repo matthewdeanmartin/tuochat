@@ -8,6 +8,7 @@ import logging
 import os
 import queue
 import re
+import sys
 import threading
 import tkinter as tk
 import traceback
@@ -20,8 +21,10 @@ from typing import Any, Literal
 
 from tuochat.cli.io import NullTextIO, prompt_handler, redirect_standard_io
 from tuochat.cli.models import ReplState
+from tuochat.cli.provider_choice import model_problem
 from tuochat.cli.rendering import humanize_report_key, print_masked_conversation_transcript, print_system_prompt_sources
 from tuochat.cli.repl import (
+    build_session_provider,
     delete_path,
     maybe_prune_expired_conversations,
     nuke_targets,
@@ -32,7 +35,6 @@ from tuochat.cli.repl import (
 from tuochat.cli.session import (
     apply_git_repo_write_here_default,
     approve_writes_enabled,
-    build_provider,
     build_store,
     no_write_enabled,
     open_path,
@@ -1937,7 +1939,11 @@ class TkChatApp:
         self.refresh_info_panel()
 
     def toggle_active_model_button(self) -> None:
-        self.set_active_model(next_model_key(self.state.active_model))
+        # Skip providers that are not set up, so the button always lands on a usable one.
+        candidate = next_model_key(self.state.active_model)
+        while candidate != self.state.active_model and model_problem(self.state.cfg, candidate):
+            candidate = next_model_key(candidate)
+        self.set_active_model(candidate)
 
     def submit_current_text(self, event=None):
         # pylint: disable=unused-argument
@@ -2197,7 +2203,15 @@ class TkChatApp:
         if not self.require_idle("changing models"):
             self.model_var.set(self.state.active_model)
             return
+        problem = model_problem(self.state.cfg, selected)
+        if problem:
+            self.model_var.set(self.state.active_model)
+            self.append_transcript(f"{MODEL_LABELS[selected]} is not available. {problem}\n")
+            return
         self.state.active_model = selected
+        self.state.provider = build_session_provider(
+            self.state.cfg, selected, timeout_override=self.state.timeout_override
+        )
         self.model_var.set(selected)
         self.append_transcript(f"Active model: {MODEL_LABELS[selected]}\n")
         self.refresh_info_panel()
@@ -2655,35 +2669,24 @@ def run_gui_app(cfg: TuochatConfig, args: Any) -> int:
 
     cfg = maybe_run_first_run_setup(cfg, config_path=args.config if hasattr(args, "config") else None)
     warnings = cfg.validate()
-    active_model = configured_gui_model(cfg)
+    active_model = getattr(args, "model", None) or configured_gui_model(cfg)
+    problem = model_problem(cfg, active_model)
 
-    if active_model is None:
+    if problem or active_model is None:
         winlog.report_event(
             winlog.EV_CONFIG_MISSING_REQUIRED,
-            "tuochat GUI startup aborted: no Duo or OpenRouter provider is configured.",
+            f"tuochat GUI startup aborted: provider {active_model!r} is not usable.",
             logging.ERROR,
         )
         root = tk.Tk()
         root.withdraw()
-        details = "\n".join(
-            [
-                "Configure either GitLab Duo or OpenRouter before starting the GUI.",
-                f"Duo: create {cfg.config_file} or set TUOCHAT_GITLAB_HOST and TUOCHAT_GITLAB_TOKEN.",
-                "OpenRouter: run `tuochat openrouter login` and set OPENROUTER_MODEL or OPENROUTER_MODELS.",
-            ]
-        )
-        messagebox.showerror("tuochat", details, parent=root)
+        print(f"Error: {problem}", file=sys.stderr)
+        messagebox.showerror("tuochat", problem or "No AI provider is set up.", parent=root)
         root.destroy()
         return 1
 
     timeout_override = getattr(args, "timeout", None)
-    if active_model == "duo":
-        provider: Any = build_provider(cfg, timeout_override=timeout_override)
-    else:
-        from tuochat.cli.session import build_openrouter_provider  # noqa: PLC0415
-
-        provider = build_openrouter_provider(cfg)
-        warnings = [warning for warning in warnings if not warning.startswith("GitLab ")]
+    provider = build_session_provider(cfg, active_model, timeout_override=timeout_override)
     store = build_store(cfg)
 
     from tuochat.logging_config import sqlite_log_handler  # noqa: PLC0415

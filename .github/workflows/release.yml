@@ -40,6 +40,8 @@ jobs:
         run: uv sync --frozen --group dev
       - name: Build
         run: uv build --no-sources
+      - name: Verify the packages contain every package file
+        run: uv run --no-sync python scripts/check_dist.py dist
       - name: Verify tag, source, lockfile and builds agree
         env:
           TAG: ${{ github.event.release.tag_name }}

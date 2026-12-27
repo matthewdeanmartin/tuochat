@@ -107,6 +107,40 @@ def extract_full_text(response: Any) -> str:
     return content if isinstance(content, str) else ""
 
 
+def read_field(value: Any, name: str) -> Any:
+    """Read a field from an SDK object or a plain dict."""
+    return value.get(name) if isinstance(value, dict) else getattr(value, name, None)
+
+
+def extract_finish_reason(response: Any) -> str | None:
+    """Return the finish reason carried by a stream event or a full response."""
+    choices = read_field(response, "choices")
+    if not choices:
+        return None
+    reason = read_field(choices[0], "finish_reason")
+    return reason if isinstance(reason, str) and reason else None
+
+
+def extract_error_message(event: Any) -> str | None:
+    """Return the message of an error reported in the middle of a stream."""
+    error = read_field(event, "error")
+    if not error:
+        return None
+    message = read_field(error, "message")
+    return message if isinstance(message, str) and message else "unknown error"
+
+
+def describe_unfinished(finish_reason: str | None) -> str | None:
+    """Explain a finish reason that means the end of the answer is missing."""
+    if finish_reason is None:
+        return "the connection closed before the model finished"
+    return {
+        "length": "the model reached its output limit",
+        "content_filter": "a content filter stopped the model",
+        "error": "the model provider reported an error",
+    }.get(finish_reason)
+
+
 class OpenRouterProvider:
     """Chat provider backed by the official OpenRouter Python SDK.
 
@@ -152,6 +186,8 @@ class OpenRouterProvider:
         self.timeout = timeout
         self.next_model_index = 0
         self.last_model_used: str | None = None
+        # Why the last answer is missing its end, or None when it is complete.
+        self.last_incomplete_reason: str | None = None
 
     def select_model(self) -> str:
         """Return the model id to use for the next call, advancing rotation."""
@@ -221,8 +257,10 @@ class OpenRouterProvider:
         Mirrors the Duo/Eliza `chat()` shape so `session.send_chat_turn`
         can iterate the result the same way.  `history` and `system_prompt`
         are OpenRouter-specific extensions: OpenRouter is stateless so the
-        caller must replay prior turns each call.
+        caller must replay prior turns each call.  When the end of the answer
+        is missing, ``last_incomplete_reason`` says why.
         """
+        self.last_incomplete_reason = None
         model = self.select_model()
         self.last_model_used = model
         messages = self.build_messages(
@@ -248,19 +286,43 @@ class OpenRouterProvider:
 
         if not streaming:
             text = extract_full_text(result)
+            finish_reason = extract_finish_reason(result)
+            unfinished = describe_unfinished(finish_reason) if finish_reason else None
+            if unfinished and not text:
+                raise OpenRouterAPIError(f"No answer arrived: {unfinished}")
+            self.last_incomplete_reason = unfinished
             if text:
                 yield text
             return
 
-        try:
-            for event in result:
-                if cancel is not None and cancel():
-                    break
-                delta = extract_delta_text(event)
-                if delta:
-                    yield delta
-        except Exception as exc:
-            raise OpenRouterAPIError(f"OpenRouter stream failed: {exc}") from exc
+        received_text = False
+        finish_reason = None
+        stream_error: Exception | str | None = None
+        events = iter(result)
+        while True:
+            if cancel is not None and cancel():
+                return
+            # Only the SDK call is guarded, so errors raised by the consumer are not relabeled.
+            try:
+                event = next(events)
+            except StopIteration:
+                break
+            except Exception as exc:  # noqa: BLE001 - the SDK raises many unrelated types
+                stream_error = exc
+                break
+            delta = extract_delta_text(event)
+            if delta:
+                received_text = True
+                yield delta
+            finish_reason = extract_finish_reason(event) or finish_reason
+            stream_error = extract_error_message(event)
+            if stream_error:
+                break
+
+        unfinished = f"the stream failed: {stream_error}" if stream_error else describe_unfinished(finish_reason)
+        if unfinished and not received_text:
+            raise OpenRouterAPIError(f"No answer arrived: {unfinished}")
+        self.last_incomplete_reason = unfinished
 
 
 __all__ = [
@@ -269,5 +331,6 @@ __all__ = [
     "OpenRouterUnavailableError",
     "extract_delta_text",
     "extract_full_text",
+    "extract_finish_reason",
     "import_openrouter_sdk",
 ]

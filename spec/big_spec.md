@@ -1,5 +1,12 @@
 # Spec: Python LLM Chat Client Specialized for GitLab Duo
 
+> **Status, December 2026.** This is the original plan, kept for history. Three things have changed:
+>
+> - Tuochat stays non-agentic for good. Phases 4 and 5 and sections 13 and 14 (tool calling and agent loops) are
+>   dropped. The point is AI help where the bot does not do it all for you.
+> - OpenRouter is the main provider. GitLab is withdrawing the chat API that Duo support uses, so Duo is best effort.
+> - The base package has no third-party dependencies, so `gql`, `rich`, `fastapi` and `pydantic` are not used.
+
 ## Working title
 
 **duochat**

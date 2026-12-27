@@ -347,3 +347,57 @@ def test_import_openrouter_sdk_raises_friendly_error_when_missing(monkeypatch: p
     monkeypatch.setattr(builtins, "__import__", fake_import)
     with pytest.raises(OpenRouterUnavailableError, match="pip install"):
         openrouter_module.import_openrouter_sdk()
+
+
+# ---------------------------------------------------------------------------
+# Answers that stop early
+# ---------------------------------------------------------------------------
+
+
+def text_event(text: str, finish_reason: str | None = None) -> dict[str, Any]:
+    return {"choices": [{"delta": {"content": text}, "finish_reason": finish_reason}]}
+
+
+def broken_stream():
+    yield text_event("half")
+    raise ConnectionError("reset")
+
+
+@pytest.mark.parametrize(
+    ("events", "expected"),
+    [
+        ([text_event("done"), text_event("", "stop")], None),
+        ([text_event("half")], "connection closed"),
+        ([text_event("half"), text_event("", "length")], "output limit"),
+        ([text_event("half"), {"choices": [], "error": {"message": "overloaded"}}], "overloaded"),
+        (broken_stream(), "reset"),
+    ],
+)
+def test_streaming_says_when_the_answer_was_cut_off(monkeypatch: pytest.MonkeyPatch, events: Any, expected: str | None):
+    install_fake_sdk(monkeypatch, FakeChat(events_or_response=iter(events)))
+    provider = OpenRouterProvider(api_key="sk-test", models=["x"])
+
+    text = "".join(provider.chat("hi"))
+
+    assert text == ("done" if expected is None else "half")
+    if expected is None:
+        assert provider.last_incomplete_reason is None
+    else:
+        assert expected in (provider.last_incomplete_reason or "")
+
+
+def test_streaming_without_any_text_is_an_error(monkeypatch: pytest.MonkeyPatch):
+    install_fake_sdk(monkeypatch, FakeChat(events_or_response=iter([])))
+    provider = OpenRouterProvider(api_key="sk-test", models=["x"])
+
+    with pytest.raises(OpenRouterAPIError, match="No answer arrived"):
+        list(provider.chat("hi"))
+
+
+def test_non_streaming_answer_at_the_output_limit_is_marked(monkeypatch: pytest.MonkeyPatch):
+    response = {"choices": [{"message": {"content": "half"}, "finish_reason": "length"}]}
+    install_fake_sdk(monkeypatch, FakeChat(events_or_response=response))
+    provider = OpenRouterProvider(api_key="sk-test", models=["x"])
+
+    assert list(provider.chat("hi", streaming=False)) == ["half"]
+    assert provider.last_incomplete_reason == "the model reached its output limit"

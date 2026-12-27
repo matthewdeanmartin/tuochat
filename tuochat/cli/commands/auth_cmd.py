@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import logging
 import os
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from tuochat.cli.credential_prompts import SetupStopped, prompt_gitlab_host, recommend_extras
 from tuochat.cli.prompts import prompt_bool, prompt_nonempty, prompt_text, readprompt_input
-from tuochat.config import default_gitlab_user_agent, normalize_gitlab_host, save_config
+from tuochat.config import default_gitlab_user_agent, save_config
 from tuochat.provider.oauth import (
     DEFAULT_REDIRECT,
     DEFAULT_SCOPES,
@@ -23,6 +25,7 @@ from tuochat.provider.oauth import (
     refresh_access_token,
     run_authorization_flow,
 )
+from tuochat.security.credential_check import STATUS_OK, STATUS_REJECTED, CredentialCheck, check_gitlab
 from tuochat.security.credentials import (
     StoredCredentials,
     delete_from_keyring,
@@ -122,6 +125,26 @@ def collect_pat(cfg: TuochatConfig) -> StoredCredentials:
     )
 
 
+def check_credentials(cfg: TuochatConfig, creds: StoredCredentials) -> CredentialCheck:
+    """Try new credentials against GitLab before they are saved."""
+    trial = replace(cfg, gitlab=replace(cfg.gitlab, token=creds.access_token, token_type=creds.token_type))
+    return check_gitlab(trial)
+
+
+def collect_working_pat(cfg: TuochatConfig) -> StoredCredentials:
+    """Ask for a PAT until GitLab stops rejecting it."""
+    while True:
+        creds = collect_pat(cfg)
+        check = check_credentials(cfg, creds)
+        print(check.detail)
+        if check.status == STATUS_REJECTED:
+            print("Please try again, or press Ctrl+C to stop.")
+            continue
+        if check.status != STATUS_OK:
+            print("Continuing with this token. `tuochat doctor` can check it again later.")
+        return creds
+
+
 def run_oauth_login(cfg: TuochatConfig) -> StoredCredentials:
     """Run the full OAuth flow and return the resulting credentials."""
     client = resolve_oauth_client(cfg, prompt_for_missing=True)
@@ -133,20 +156,14 @@ def ensure_host(cfg: TuochatConfig) -> None:
     """Make sure ``cfg.gitlab.host`` is populated, prompting if necessary."""
     if cfg.gitlab.host:
         return
-    raw = (
-        prompt_text(
-            "GitLab server URL [https://gitlab.com]: ",
-            default="https://gitlab.com",
-        )
-        or "https://gitlab.com"
-    )
-    cfg.gitlab.host = normalize_gitlab_host(raw)
+    cfg.gitlab.host = prompt_gitlab_host()
     save_config(cfg)
 
 
 def interactive_login(cfg: TuochatConfig) -> StoredCredentials:
     """Pick PAT vs OAuth, gather credentials, persist them, and return them."""
     ensure_host(cfg)
+    recommend_extras(cfg.config_file, for_openrouter=False)
 
     print()
     print("Tuochat credential setup")
@@ -159,10 +176,11 @@ def interactive_login(cfg: TuochatConfig) -> StoredCredentials:
         raw, ended = readprompt_input("auth> ")
         raw = raw.strip()
         if raw in {"1", "pat", "p"}:
-            creds = collect_pat(cfg)
+            creds = collect_working_pat(cfg)
             break
         if raw in {"2", "oauth", "o"}:
             creds = run_oauth_login(cfg)
+            print(check_credentials(cfg, creds).detail)
             break
         if ended:
             raise EOFError("input ended before 1 or 2 was entered")
@@ -183,6 +201,12 @@ def run_login(cfg: TuochatConfig) -> int:
         return 1
     except EOFError as exc:
         print(f"Login cancelled: {exc}.")
+        return 1
+    except KeyboardInterrupt:
+        print("Login cancelled.")
+        return 1
+    except SetupStopped as exc:
+        print(exc)
         return 1
     return 0
 
@@ -219,6 +243,7 @@ def run_logout(cfg: TuochatConfig) -> int:
     removed_keyring = delete_from_keyring(host)
     cleared_config = bool(cfg.gitlab.token)
     cfg.gitlab.token = ""
+    cfg.borrowed_secrets.pop("gitlab.token", None)
     save_config(cfg)
     print(f"Removed from keyring: {removed_keyring}")
     print(f"Cleared config token: {cleared_config}")
@@ -246,6 +271,7 @@ def run_refresh(cfg: TuochatConfig) -> int:
     else:
         cfg.gitlab.token = fresh.access_token
         cfg.gitlab.token_type = "oauth"
+        cfg.borrowed_secrets.pop("gitlab.token", None)
         save_config(cfg)
         print(f"Refreshed access token saved to: {cfg.config_file}")
     return 0

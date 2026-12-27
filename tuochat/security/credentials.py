@@ -1,7 +1,7 @@
 """Cross-platform credential storage for tuochat.
 
 Tokens and OAuth client secrets live in the OS secret store via the
-``keyring`` package: Windows Credential Manager on Windows, the macOS
+optional ``keyring`` package (``tuochat[keyring]``): Windows Credential Manager on Windows, the macOS
 Keychain on Darwin, and Secret Service / kwallet / libsecret on Linux.
 
 When keyring is unavailable (headless Linux box without Secret Service,
@@ -28,6 +28,7 @@ import json
 import logging
 import time
 from dataclasses import asdict, dataclass, field
+from importlib.util import find_spec
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -68,14 +69,25 @@ def import_keyring():
     """Import keyring lazily; return None if it cannot be initialized."""
     try:
         import keyring  # noqa: PLC0415
+        from keyring.backends.fail import Keyring as FailKeyring  # noqa: PLC0415
 
-        # Some backends raise on first use rather than at import time;
-        # ping the backend to make sure it actually works.
-        keyring.get_keyring()
+        # Some backends raise on first use rather than at import time, and
+        # keyring reports "no backend at all" with a placeholder object.
+        if isinstance(keyring.get_keyring(), FailKeyring):
+            logger.debug("keyring is installed but found no OS secret store")
+            return None
         return keyring
+    except ImportError:
+        logger.debug("the optional keyring package is not installed")
+        return None
     except Exception as exc:  # pragma: no cover - backend availability varies
         logger.warning("keyring is not usable: %s", exc)
         return None
+
+
+def keyring_installed() -> bool:
+    """Return True when the optional keyring package is installed."""
+    return find_spec("keyring") is not None
 
 
 def secret_username(host: str) -> str:
@@ -193,6 +205,8 @@ def store_credentials(cfg: TuochatConfig, creds: StoredCredentials, *, prefer_ke
     """
     from tuochat.config import save_config  # noqa: PLC0415 - avoid import cycle
 
+    # The user is choosing where this secret lives, so stop treating it as borrowed.
+    cfg.borrowed_secrets.pop("gitlab.token", None)
     if prefer_keyring and save_to_keyring(creds):
         # Wipe any plaintext token from the config file so we don't
         # have two sources of truth that can drift apart.
@@ -214,6 +228,7 @@ __all__ = [
     "delete_from_keyring",
     "import_keyring",
     "keyring_available",
+    "keyring_installed",
     "load_credentials",
     "load_from_keyring",
     "save_to_keyring",

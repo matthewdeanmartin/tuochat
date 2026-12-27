@@ -1,8 +1,7 @@
 # Installation
 
-Tuochat requires Python 3.11 or later. The base package works without `python-gitlab`; install the
-optional extras when you want Jira support, richer web rendering, tamper-detection tooling,
-startup self-checks, or sandbox runtimes.
+Tuochat requires Python 3.11 or later and nothing else. Most people want two extras: `openrouter`, to
+use OpenRouter, and `keyring`, to keep credentials in the OS secret store instead of a plain text file.
 
 ______________________________________________________________________
 
@@ -12,7 +11,7 @@ ______________________________________________________________________
 environments automatically.
 
 ```bash
-uv tool install tuochat
+uv tool install "tuochat[openrouter,keyring]"
 ```
 
 This installs tuochat as a globally available tool in an isolated environment.
@@ -22,8 +21,8 @@ ______________________________________________________________________
 ## pip / pipx
 
 ```bash
-pip install tuochat          # into the current environment or system Python
-pipx install tuochat         # isolated global install via pipx
+pip install "tuochat[openrouter,keyring]"    # into the current environment or system Python
+pipx install "tuochat[openrouter,keyring]"   # isolated global install via pipx
 ```
 
 ______________________________________________________________________
@@ -36,7 +35,8 @@ cd tuochat
 python -m tuochat repl
 ```
 
-No virtual environment is required to run from source if you are on Python 3.11+.
+No virtual environment is required to run from source if you are on Python 3.11+. Without the
+`openrouter` package you can use GitLab Duo or the built-in Eliza toy.
 
 ______________________________________________________________________
 
@@ -46,6 +46,7 @@ Some features require optional dependencies. Install them with the appropriate e
 
 | Extra | What it enables | Install command |
 |---|---|---|
+| `keyring` | Credentials in the OS secret store instead of a plain text file | `pip install "tuochat[keyring]"` |
 | `gitlab` | GitLab project discovery and `/gl` artifact commands via `python-gitlab` | `pip install "tuochat[gitlab]"` |
 | `jira` | Jira project and issue browsing via `/jira` | `pip install "tuochat[jira]"` |
 | `openrouter` | OpenRouter models in the terminal, headless CLI, and GUI | `pip install "tuochat[openrouter]"` |
@@ -58,6 +59,9 @@ Some features require optional dependencies. Install them with the appropriate e
 | `js-dukpy` | JavaScript sandbox via DukPy only | `pip install "tuochat[js-dukpy]"` |
 | `lua` | Lua sandbox via Lupa only | `pip install "tuochat[lua]"` |
 | `all` | All bundled optional extras, including OpenRouter | `pip install "tuochat[all]"` |
+
+With `uv tool` and `pipx`, installing again replaces the earlier list of extras, so name all of them each
+time.
 
 Installing `selfcheck` only makes the `pip-audit` integration available. The startup audit is still
 **disabled by default** until you enable `[features].startup_audit = true` in your config.
@@ -87,4 +91,5 @@ tuochat doctor
 ```
 
 `doctor` checks the local configuration, paths, environment variables, and code-interpreter runtime
-availability.
+availability. It also contacts each service you have a credential for, and exits with 1 if one does not
+work.

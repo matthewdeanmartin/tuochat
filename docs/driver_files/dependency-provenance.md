@@ -16,11 +16,13 @@ Classifications used here:
 
 ## Direct Runtime Dependencies
 
-### `tomli`
+The base package has no required third-party dependencies. Everything below is optional.
 
-- Selected by: base dependency on Python < 3.11
-- Classification: `small team`
-- Maintainer signal: PyPI lists author Taneli Hukkinen and maintainers `encukou`, `hauntsaninja`, and `hukkin`.[^tomli-pypi]
+### `keyring`
+
+- Selected by: `keyring`, `all`
+- Classification: `community team`
+- Maintainer signal: developed at `jaraco/keyring` on GitHub, originally by Kang Zhang and maintained by Jason R. Coombs.
 
 ### `python-gitlab`
 
@@ -108,7 +110,6 @@ Classifications used here:
 
 ## Sources
 
-\[^tomli-pypi\]: [PyPI: `tomli`](https://pypi.org/project/tomli/)
 \[^python-gitlab-pypi\]: [PyPI: `python-gitlab`](https://pypi.org/project/python-gitlab/)
 \[^pywin32-pypi\]: [PyPI: `pywin32`](https://pypi.org/project/pywin32/)
 \[^orjson-pypi\]: [PyPI: `orjson`](https://pypi.org/project/orjson/)

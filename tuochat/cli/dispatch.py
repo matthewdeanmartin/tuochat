@@ -3,6 +3,7 @@
 # pylint: disable=import-outside-toplevel
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -80,6 +81,7 @@ def command_from_args(args: argparse.Namespace):
             resource_id=getattr(args, "resource_id", None),
             no_stream=getattr(args, "no_stream", False),
             timeout=getattr(args, "timeout", None),
+            model=getattr(args, "model", None),
         )
     if key == "chat-new":
         return ChatNewCommand(
@@ -97,7 +99,7 @@ def command_from_args(args: argparse.Namespace):
             system_prompt=getattr(args, "system_prompt", None),
             resource_id=getattr(args, "resource_id", None),
             timeout=getattr(args, "timeout", None),
-            model=getattr(args, "model", "duo"),
+            model=getattr(args, "model", None) or "",
             cwd=getattr(args, "cwd", None),
         )
     if key == "chat-send":
@@ -115,7 +117,7 @@ def command_from_args(args: argparse.Namespace):
             format=getattr(args, "format", "markdown"),
             no_stream=getattr(args, "no_stream", False),
             timeout=getattr(args, "timeout", None),
-            model=getattr(args, "model", "duo"),
+            model=getattr(args, "model", None) or "",
             cwd=getattr(args, "cwd", None),
             restore_cwd=getattr(args, "restore_cwd", True),
             fail_if_missing=getattr(args, "fail_if_missing", False),
@@ -134,7 +136,11 @@ def command_from_args(args: argparse.Namespace):
         )
     if key == "gui":
         return GuiCommand(
-            prompt=args.prompt, resource_id=args.resource_id, no_stream=args.no_stream, timeout=args.timeout
+            prompt=args.prompt,
+            resource_id=args.resource_id,
+            no_stream=args.no_stream,
+            timeout=args.timeout,
+            model=getattr(args, "model", None),
         )
     if key == "config":
         return ConfigCommand(format=args.format)
@@ -206,7 +212,7 @@ def command_from_args(args: argparse.Namespace):
             system_prompt=args.system_prompt,
             resource_id=args.resource_id,
             timeout=args.timeout,
-            model=args.model,
+            model=args.model or "",
         )
     if key == "headless-continue":
         return HeadlessContinueCommand(
@@ -223,11 +229,30 @@ def command_from_args(args: argparse.Namespace):
             json_output=args.json,
             no_stream=args.no_stream,
             timeout=args.timeout,
-            model=args.model,
+            model=args.model or "",
         )
     if key == "selfcheck":
         return SelfcheckCommand(argv=tuple(getattr(args, "selfcheck_argv", None) or ()))
     return None
+
+
+def with_default_model(cfg: TuochatConfig, command):
+    """Fill in the configured provider when the user did not name one."""
+    from tuochat.cli import command_models as models  # noqa: E402
+    from tuochat.cli.provider_choice import default_model  # noqa: E402
+
+    one_shot = (
+        models.ChatNewCommand,
+        models.ChatSendCommand,
+        models.HeadlessAskCommand,
+        models.HeadlessContinueCommand,
+    )
+    if not isinstance(command, one_shot) or command.model:
+        return command
+    if isinstance(command, models.HeadlessContinueCommand) and command.id.strip().casefold() == "ongoing":
+        return replace(command, model="duo")  # the ongoing thread only exists on GitLab's side
+    # With nothing configured, OpenRouter's own error explains what to do.
+    return replace(command, model=default_model(cfg) or "openrouter")
 
 
 def dispatch_command(cfg: TuochatConfig, global_options: GlobalOptions, command) -> int:
@@ -236,6 +261,7 @@ def dispatch_command(cfg: TuochatConfig, global_options: GlobalOptions, command)
     from tuochat.cli import command_models as models  # noqa: E402
     from tuochat.cli.bootstrap import build_store, no_write_enabled  # noqa: E402
 
+    command = with_default_model(cfg, command)
     if isinstance(command, models.ChatNewCommand):
         from tuochat.cli.commands import chat_cmd  # noqa: E402
 

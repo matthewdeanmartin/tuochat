@@ -14,6 +14,7 @@ from typing import Any
 from tuochat.__about__ import __description__, __license__, __title__, __version__
 from tuochat.cli.io import redirect_standard_io
 from tuochat.cli.models import ReplState
+from tuochat.cli.provider_choice import default_model
 from tuochat.cli.rendering import humanize_report_key, print_context
 from tuochat.cli.repl import print_help, print_help_menu, print_help_section, resolve_help_topic, week_start_iso
 from tuochat.cli.setup import get_valid_classifications
@@ -212,11 +213,7 @@ def response_warning_text(cfg: TuochatConfig) -> str:
 
 def configured_gui_model(cfg: TuochatConfig) -> str | None:
     """Choose the initial GUI provider from the usable configuration."""
-    if cfg.gitlab.host and cfg.gitlab.token:
-        return "duo"
-    if cfg.openrouter.api_key and cfg.openrouter.effective_models():
-        return "openrouter"
-    return None
+    return default_model(cfg)
 
 
 def next_model_key(active_model: str) -> str:

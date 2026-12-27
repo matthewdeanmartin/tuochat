@@ -12,7 +12,8 @@ from pathlib import Path
 from tuochat.__about__ import __description__, __license__, __title__, __version__
 from tuochat.cli.models import ReplState
 from tuochat.cli.prompts import submit_key_hint
-from tuochat.config import TuochatConfig
+from tuochat.cli.provider_choice import default_model
+from tuochat.config import TuochatConfig, ignored_dotenv_path
 from tuochat.constants import (
     CONTEXT_BOX_WIDTH,
     MODEL_LABELS,
@@ -33,6 +34,7 @@ from tuochat.estimation import estimate_token_cost, estimate_tokens, format_cost
 from tuochat.models import Conversation
 from tuochat.provider.duo import DuoProvider
 from tuochat.sandbox.api import code_interpreter_runtime_details
+from tuochat.security.credentials import keyring_available
 from tuochat.security.masking import display_text, known_secret_values
 
 logger = logging.getLogger("tuochat.cli")
@@ -476,8 +478,12 @@ def print_doctor(cfg: TuochatConfig, *, streaming: bool) -> None:
     runtime_details = code_interpreter_runtime_details()
     installed_runtimes = ", ".join(cast(Iterable[str], runtime_details["installed_runtimes"])) or "(none)"
     rows = [
-        ("host", cfg.gitlab.host or "(unset)", "Domain for API Calls"),
-        ("token", "set" if cfg.gitlab.token else "missing", "Authentication Token Status"),
+        ("default_model", default_model(cfg) or "(none)", "AI Provider Used When None Is Named"),
+        ("openrouter_key", "set" if cfg.openrouter.api_key else "missing", "OpenRouter API Key"),
+        ("openrouter_model", ", ".join(cfg.openrouter.effective_models()) or "(none)", "OpenRouter Models"),
+        ("host", cfg.gitlab.host or "(unset)", "GitLab Server (Only for Duo)"),
+        ("token", "set" if cfg.gitlab.token else "missing", "GitLab Token (Only for Duo)"),
+        ("keyring", "yes" if keyring_available() else "no", "Whether Credentials Can Go in the OS Secret Store"),
         (
             "config_file",
             f"{cfg.config_file} ({'exists' if cfg.config_file.is_file() else 'missing'})",
@@ -517,6 +523,10 @@ def print_doctor(cfg: TuochatConfig, *, streaming: bool) -> None:
         "TUOCHAT_GITLAB_HOST",
         "TUOCHAT_GITLAB_TOKEN",
         "TUOCHAT_GITLAB_TOKEN_TYPE",
+        "OPENROUTER_API_KEY",
+        "OPENROUTER_BASE_URL",
+        "OPENROUTER_MODEL",
+        "TUOCHAT_ENV_FILE",
         "TUOCHAT_CONFIG",
         "TUOCHAT_CONFIG_DIR",
         "TUOCHAT_DATA_DIR",
@@ -527,7 +537,7 @@ def print_doctor(cfg: TuochatConfig, *, streaming: bool) -> None:
         if value is None:
             print(f"  {key}=(unset)")
             continue
-        shown = (value[:8] + "***" if len(value) > 8 else "***") if "TOKEN" in key else value
+        shown = (value[:8] + "***" if len(value) > 8 else "***") if "TOKEN" in key or "API_KEY" in key else value
         print(f"  {key}={shown}")
     proxy_keys_upper = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY"]
     print("Proxy:")
@@ -539,8 +549,8 @@ def print_doctor(cfg: TuochatConfig, *, streaming: bool) -> None:
             any_proxy = True
     if not any_proxy:
         print("  (no proxy variables set — direct connection assumed)")
-    dotenv_path = Path.cwd() / ".env"
-    print(f".env file: {dotenv_path if dotenv_path.is_file() else '(not found in cwd)'}")
+    ignored = ignored_dotenv_path()
+    print(f".env file: {f'{ignored} (ignored; see TUOCHAT_ENV_FILE)' if ignored else '(none ignored)'}")
 
 
 def print_files(state: ReplState) -> None:
@@ -879,7 +889,7 @@ def print_saved_conversation_files(state: ReplState) -> None:
         print("Named files written to central archive (write-here mode is off).")
         print("  To write files into the current directory next time:")
         print("    /write-here-mode on          (toggle for this session)")
-        print("    tuochat chat --cwd .          (pin the working directory for headless use)")
+        print("    tuochat chat new --cwd .      (pin the working directory for headless use)")
 
 
 __all__ = [

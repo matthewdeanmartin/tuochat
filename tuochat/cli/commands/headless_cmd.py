@@ -29,9 +29,9 @@ from tuochat.discovery.templates import (
 )
 from tuochat.estimation import estimate_tokens
 from tuochat.models import Conversation, MessageStatus, Role, Usage
-from tuochat.observability import ObservabilityRow
+from tuochat.observability import ObservabilityRow, utc_now_iso
 from tuochat.observability import ms_between as obs_ms_between
-from tuochat.observability import utc_now_iso
+from tuochat.provider import incomplete_reason
 from tuochat.provider.duo import DuoProvider
 from tuochat.provider.eliza import ElizaProvider
 from tuochat.provider.openrouter import OpenRouterAPIError, OpenRouterProvider, OpenRouterUnavailableError
@@ -63,6 +63,7 @@ class HeadlessExecution:
     output_tokens: int
     markdown_path: Path | None
     extracted_paths: list[Path]
+    incomplete_reason: str | None = None  # why the end of the answer is missing
 
 
 def reject_interactive_prompt(prompt: str) -> str:
@@ -275,11 +276,13 @@ def resolve_provider(
         from tuochat.cli.session import build_openrouter_provider  # noqa: PLC0415
 
         try:
-            return build_openrouter_provider(cfg)
+            return build_openrouter_provider(cfg, timeout_override=timeout)
         except (OpenRouterAPIError, OpenRouterUnavailableError) as exc:
             raise ValueError(str(exc)) from exc
     if not cfg.gitlab.host or not cfg.gitlab.token:
-        raise ValueError("GitLab host and token must be configured for Duo headless mode.")
+        raise ValueError(
+            "GitLab Duo has no host or token. Run `tuochat auth login`, or use OpenRouter with `tuochat init --force`."
+        )
     return build_provider(cfg, timeout)
 
 
@@ -300,7 +303,7 @@ def persist_turn(
     user_input: str,
     outbound_input: str,
     full_response: str,
-    interrupted: bool,
+    cut_off: str | None = None,
 ) -> HeadlessExecution:
     """Persist a completed turn and return the machine-readable result."""
     input_tokens = estimate_tokens(outbound_input)
@@ -312,7 +315,7 @@ def persist_turn(
     assistant_message = state.conv.add_message(
         Role.ASSISTANT.value,
         full_response,
-        status=MessageStatus.PARTIAL.value if interrupted else MessageStatus.COMPLETE.value,
+        status=MessageStatus.PARTIAL.value if cut_off else MessageStatus.COMPLETE.value,
     )
     if state.conv.title is None:
         state.conv.title = state.conv.auto_title(user_input)
@@ -354,11 +357,15 @@ def persist_turn(
         output_tokens=output_tokens,
         markdown_path=markdown_path,
         extracted_paths=extracted,
+        incomplete_reason=cut_off,
     )
 
 
 def execute_turn(state: ReplState, user_input: str, *, json_output: bool) -> HeadlessExecution:
-    """Run one non-interactive turn."""
+    """Run one non-interactive turn.
+
+    With *json_output* nothing is printed, because the caller prints the answer.
+    """
     outbound_input = build_outbound_input(state, user_input)
     try:
         valid = validate_user_request(
@@ -379,7 +386,6 @@ def execute_turn(state: ReplState, user_input: str, *, json_output: bool) -> Hea
     started_at = time.perf_counter()
     request_started_at_iso = utc_now_iso()
     first_token_at_iso: str | None = None
-    interrupted = False
     chunks: list[str] = []
     should_stream_stdout = state.streaming and not json_output
     if state.active_model == "eliza":
@@ -432,6 +438,10 @@ def execute_turn(state: ReplState, user_input: str, *, json_output: bool) -> Hea
             print()
     elapsed_seconds = time.perf_counter() - started_at
     full_response = "".join(chunks)
+    cut_off = incomplete_reason(state.provider)
+    if cut_off:
+        sys.stdout.flush()
+        print(f"WARNING: this answer is incomplete: {cut_off}.", file=sys.stderr)
 
     # Record observability for Duo turns only
     if state.active_model not in {"eliza", "openrouter"}:
@@ -449,7 +459,8 @@ def execute_turn(state: ReplState, user_input: str, *, json_output: bool) -> Hea
         state.store.save_observability_row(
             ObservabilityRow(
                 provider="gitlab_duo",
-                status="completed",
+                status="failed" if cut_off else "completed",
+                error_kind="cut_off" if cut_off else None,
                 request_started_at=request_started_at_iso,
                 finished_at=utc_now_iso(),
                 request_tokens=obs_input_tokens,
@@ -469,7 +480,7 @@ def execute_turn(state: ReplState, user_input: str, *, json_output: bool) -> Hea
         user_input=user_input,
         outbound_input=outbound_input,
         full_response=full_response,
-        interrupted=interrupted,
+        cut_off=cut_off,
     )
 
 
@@ -485,6 +496,8 @@ def print_headless_json(result: HeadlessExecution, output_file: Path | None) -> 
         "saved_markdown_path": str(result.markdown_path) if result.markdown_path is not None else None,
         "output_file": str(output_file) if output_file is not None else None,
         "extracted_file_paths": [str(path) for path in result.extracted_paths],
+        "complete": result.incomplete_reason is None,
+        "incomplete_reason": result.incomplete_reason,
     }
     print(json_dumps(payload, indent=True))
 
@@ -549,7 +562,7 @@ def run_headless_ask(
         save_output_file(command.output_file, result.response_text)
         if command.json_output:
             print_headless_json(result, command.output_file)
-        return 0
+        return 1 if result.incomplete_reason else 0
     except (HeadlessInteractiveActionRequired, OSError, RuntimeError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -627,7 +640,7 @@ def run_headless_continue(
         save_output_file(command.output_file, result.response_text)
         if command.json_output:
             print_headless_json(result, command.output_file)
-        return 0
+        return 1 if result.incomplete_reason else 0
     except (HeadlessInteractiveActionRequired, OSError, RuntimeError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

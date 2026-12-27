@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tuochat.cli import session
 from tuochat.cli.models import ReplState
 from tuochat.cli.session import build_openrouter_provider, conversation_history_for_openrouter
 from tuochat.config import TuochatConfig
@@ -85,3 +86,44 @@ def test_conversation_history_for_openrouter_filters_and_orders_messages():
 def test_conversation_history_empty_for_new_conversation():
     state = make_state_stub(Conversation())
     assert conversation_history_for_openrouter(state) == []
+
+
+def send_with_answer(monkeypatch, tmp_path, *chunks: str, cut_off: str | None = None) -> ReplState:
+    """Send one REPL turn to an OpenRouter provider with a scripted answer."""
+
+    class Scripted:
+        last_model_used = "some/model"
+        last_incomplete_reason: str | None = None
+
+        def chat(self, *_args, **_kwargs):
+            """Yield the scripted chunks."""
+            yield from chunks
+            self.last_incomplete_reason = cut_off
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(session, "build_openrouter_provider", lambda *_args, **_kwargs: Scripted())
+    state = make_state_stub(Conversation())
+    state.cfg.data_dir = tmp_path / "data"
+    state.cfg.openrouter.api_key = "my-very-own-api-key"
+    state.active_model = "openrouter"
+    state.mask_output = True
+    session.send_chat_turn(state, "please explain retry logic to me")
+    return state
+
+
+def test_repl_masks_secrets_in_openrouter_answers(monkeypatch, tmp_path, capsys):
+    state = send_with_answer(monkeypatch, tmp_path, "the key is my-very-", "own-api-key, keep it safe. ", "x" * 200)
+
+    out = capsys.readouterr().out
+    assert "my-very-own-api-key" not in out
+    assert "keep it safe." in out
+    assert state.conv.messages[-1].status == "complete"
+
+
+def test_repl_marks_a_cut_off_openrouter_answer(monkeypatch, tmp_path, capsys):
+    state = send_with_answer(monkeypatch, tmp_path, "half an answer", cut_off="the connection closed")
+
+    captured = capsys.readouterr()
+    assert "half an answer" in captured.out
+    assert "this answer is incomplete: the connection closed" in captured.err
+    assert state.conv.messages[-1].status == "partial"

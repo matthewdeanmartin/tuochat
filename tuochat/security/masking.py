@@ -29,6 +29,8 @@ def known_secret_values(cfg: TuochatConfig) -> list[str]:
     for value in [
         getattr(gitlab, "token", ""),
         os.environ.get("TUOCHAT_GITLAB_TOKEN", ""),
+        getattr(getattr(cfg, "openrouter", None), "api_key", ""),
+        os.environ.get("OPENROUTER_API_KEY", ""),
     ]:
         if value and value not in secrets:
             secrets.append(value)

@@ -4166,9 +4166,6 @@ name = "tuochat"
 version = "0.8.2"
 source = { editable = "." }
 default-groups = "all"
-dependencies = [
-    { name = "keyring" },
-]
 
 [package.optional-dependencies]
 all = [
@@ -4176,6 +4173,7 @@ all = [
     { name = "dukpy" },
     { name = "httpx" },
     { name = "jira" },
+    { name = "keyring" },
     { name = "lupa" },
     { name = "mini-racer" },
     { name = "openrouter" },
@@ -4206,6 +4204,9 @@ js-dukpy = [
 ]
 js-miniracer = [
     { name = "mini-racer" },
+]
+keyring = [
+    { name = "keyring" },
 ]
 lua = [
     { name = "lupa" },
@@ -4272,7 +4273,8 @@ requires-dist = [
     { name = "httpx", marker = "python_full_version >= '3.9.2' and extra == 'openrouter'", specifier = ">=0.28.1,<1" },
     { name = "jira", marker = "extra == 'all'", specifier = ">=3.10.5" },
     { name = "jira", marker = "extra == 'jira'", specifier = ">=3.10.5" },
-    { name = "keyring" },
+    { name = "keyring", marker = "extra == 'all'" },
+    { name = "keyring", marker = "extra == 'keyring'" },
     { name = "lupa", marker = "extra == 'all'" },
     { name = "lupa", marker = "extra == 'code-interpreters'" },
     { name = "lupa", marker = "extra == 'lua'" },
@@ -4295,7 +4297,7 @@ requires-dist = [
     { name = "rtoml", marker = "python_full_version < '3.15' and extra == 'fast'" },
     { name = "trafilatura", marker = "extra == 'web'", specifier = ">=1.6" },
 ]
-provides-extras = ["gitlab", "jira", "openrouter", "weak-sandbox", "fast", "antitamper", "prompt-toolkit", "selfcheck", "all", "js-miniracer", "js-dukpy", "lua", "code-interpreters", "web"]
+provides-extras = ["keyring", "gitlab", "jira", "openrouter", "weak-sandbox", "fast", "antitamper", "prompt-toolkit", "selfcheck", "all", "js-miniracer", "js-dukpy", "lua", "code-interpreters", "web"]
 
 [package.metadata.requires-dev]
 dev = [

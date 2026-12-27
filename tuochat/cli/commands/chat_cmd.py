@@ -275,7 +275,8 @@ def run_chat_new(
                 state.pending_attachment_messages.append(message)
                 state.pending_attachment_names.append(str(path))
             state.pending_template_metadata = template_metadata
-            execution = execute_turn(state, user_input, json_output=command.format == "json")
+            # The envelope below carries the answer in both formats, so do not print it here as well.
+            execution = execute_turn(state, user_input, json_output=True)
         finally:
             store.close()
 
@@ -288,8 +289,11 @@ def run_chat_new(
             "output_file": str(command.output_file) if command.output_file else None,
         }
         envelope = ok_envelope(cmd_name, execution.conversation, result, warnings)
+        if execution.incomplete_reason:
+            envelope["ok"] = False
+            envelope["errors"] = [f"The answer is incomplete: {execution.incomplete_reason}."]
         print_envelope(envelope, command.format)
-        return 0
+        return 0 if envelope["ok"] else 1
 
     except (HeadlessInteractiveActionRequired, OSError, RuntimeError, ValueError) as exc:
         msg = str(exc)
@@ -418,7 +422,8 @@ def run_chat_send(
                 state.pending_attachment_messages.append(message)
                 state.pending_attachment_names.append(str(path))
             state.pending_template_metadata = template_metadata
-            execution = execute_turn(state, user_input, json_output=command.format == "json")
+            # The envelope below carries the answer in both formats, so do not print it here as well.
+            execution = execute_turn(state, user_input, json_output=True)
         finally:
             store.close()
 
@@ -431,8 +436,11 @@ def run_chat_send(
             "output_file": str(command.output_file) if command.output_file else None,
         }
         envelope = ok_envelope(cmd_name, execution.conversation, result, warnings)
+        if execution.incomplete_reason:
+            envelope["ok"] = False
+            envelope["errors"] = [f"The answer is incomplete: {execution.incomplete_reason}."]
         print_envelope(envelope, command.format)
-        return 0
+        return 0 if envelope["ok"] else 1
 
     except (HeadlessInteractiveActionRequired, OSError, RuntimeError, ValueError) as exc:
         msg = str(exc)

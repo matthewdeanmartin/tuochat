@@ -170,42 +170,32 @@ class WebSocketClient:
             self.sock.settimeout(timeout)
 
     def recv(self) -> str | None:
-        """Receive a text frame. Returns None on close frame or connection end."""
+        """Receive a text frame. Returns None on close frame or connection end.
+
+        Raises TimeoutError when no complete frame arrived in time. Whatever did
+        arrive stays buffered, so calling recv() again resumes the same frame.
+        """
         while True:
             if not self.sock:
                 return None
 
             try:
-                header = self.recv_exact(2)
+                opcode, payload = self.recv_frame()
             except TimeoutError:
                 raise  # let caller handle short-timeout polling
-            except (ConnectionError, OSError):
+            except (ConnectionError, OSError) as exc:
+                logger.debug("WebSocket connection ended: %s", exc)
                 return None
-
-            if not header or len(header) < 2:
-                return None
-
-            opcode = header[0] & 0x0F
-            is_masked = bool(header[1] & 0x80)
-            length = header[1] & 0x7F
-
-            if length == 126:
-                length = struct.unpack("!H", self.recv_exact(2))[0]
-            elif length == 127:
-                length = struct.unpack("!Q", self.recv_exact(8))[0]
-
-            mask_key = self.recv_exact(4) if is_masked else None
-            payload = self.recv_exact(length)
-
-            if is_masked and mask_key:
-                payload = bytearray(b ^ mask_key[i % 4] for i, b in enumerate(payload))
 
             if opcode == OP_CLOSE:
                 logger.debug("Received WebSocket close frame")
                 return None
 
             if opcode == OP_PING:
-                self.send_pong(payload)
+                try:
+                    self.send_pong(payload)
+                except OSError as exc:
+                    logger.debug("Could not answer WebSocket ping: %s", exc)
                 continue
 
             if opcode == OP_PONG:
@@ -216,6 +206,50 @@ class WebSocketClient:
 
             # Skip unknown opcodes
             logger.debug("Skipping unknown WebSocket opcode: %d", opcode)
+
+    def recv_frame(self) -> tuple[int, bytearray]:
+        """Read one whole frame, consuming the buffer only once all of it is there."""
+        self.fill_buffer(2)
+        opcode = self.recv_buffer[0] & 0x0F
+        is_masked = bool(self.recv_buffer[1] & 0x80)
+        length = self.recv_buffer[1] & 0x7F
+        offset = 2
+
+        if length == 126:
+            self.fill_buffer(offset + 2)
+            length = struct.unpack("!H", self.recv_buffer[offset : offset + 2])[0]
+            offset += 2
+        elif length == 127:
+            self.fill_buffer(offset + 8)
+            length = struct.unpack("!Q", self.recv_buffer[offset : offset + 8])[0]
+            offset += 8
+
+        mask_key = b""
+        if is_masked:
+            self.fill_buffer(offset + 4)
+            mask_key = bytes(self.recv_buffer[offset : offset + 4])
+            offset += 4
+
+        self.fill_buffer(offset + length)
+        payload = self.recv_buffer[offset : offset + length]
+        del self.recv_buffer[: offset + length]
+
+        if is_masked:
+            payload = bytearray(b ^ mask_key[i % 4] for i, b in enumerate(payload))
+        return opcode, payload
+
+    def fill_buffer(self, size: int) -> None:
+        """Read from the socket until the buffer holds at least ``size`` bytes.
+
+        A timeout part-way through leaves the bytes received so far in place.
+        """
+        while len(self.recv_buffer) < size:
+            if not self.sock:
+                raise ConnectionError("WebSocket is not connected")
+            chunk = self.sock.recv(size - len(self.recv_buffer))
+            if not chunk:
+                raise ConnectionError("Connection closed while reading")
+            self.recv_buffer.extend(chunk)
 
     def close(self) -> None:
         """Send close frame and close the socket."""
@@ -231,27 +265,6 @@ class WebSocketClient:
             self.sock = None
             self.recv_buffer.clear()
             logger.debug("WebSocket closed")
-
-    def recv_exact(self, n: int) -> bytearray:
-        """Read exactly n bytes from the socket."""
-        if not self.sock:
-            raise ConnectionError("WebSocket is not connected")
-
-        data = bytearray()
-        # Drain the read-ahead buffer first (may contain bytes from the HTTP
-        # upgrade response that arrived in the same TCP segment as the first
-        # WebSocket frame).
-        if self.recv_buffer:
-            take = min(n, len(self.recv_buffer))
-            data.extend(self.recv_buffer[:take])
-            del self.recv_buffer[:take]
-
-        while len(data) < n:
-            chunk = self.sock.recv(n - len(data))
-            if not chunk:
-                raise ConnectionError("Connection closed while reading")
-            data.extend(chunk)
-        return data
 
     def send_pong(self, payload: bytes | bytearray) -> None:
         """Send a pong frame in response to a ping."""

@@ -5,10 +5,14 @@ from __future__ import annotations
 from datetime import UTC
 from typing import TYPE_CHECKING, Any
 
+from tuochat.cli.provider_choice import default_model
 from tuochat.cli.rendering import print_doctor, print_report_value
+from tuochat.constants import MODEL_LABELS
 from tuochat.estimation import estimate_token_cost, format_cost, format_quantity
 from tuochat.observability import DailyRollup, retention_cutoff_iso, rollup_to_dict
 from tuochat.sandbox.api import code_interpreter_runtime_details
+from tuochat.security.credential_check import STATUS_OK, check_configured_credentials
+from tuochat.security.credentials import keyring_available
 from tuochat.serialization import json_dumps
 
 if TYPE_CHECKING:
@@ -33,6 +37,10 @@ def collect_doctor_data(cfg: TuochatConfig, *, streaming: bool) -> dict[str, Any
     """Return doctor information as structured data."""
     runtime_details = code_interpreter_runtime_details()
     return {
+        "default_model": default_model(cfg) or "(none)",
+        "openrouter_key": "set" if cfg.openrouter.api_key else "missing",
+        "openrouter_models": cfg.openrouter.effective_models(),
+        "keyring_available": keyring_available(),
         "host": cfg.gitlab.host or "(unset)",
         "token": "set" if cfg.gitlab.token else "missing",
         "config_file": {
@@ -53,13 +61,26 @@ def run_doctor(cfg: TuochatConfig, command: DoctorCommand) -> int:
 
 
 def run_doctor_with_state(cfg: TuochatConfig, command: DoctorCommand, *, streaming: bool) -> int:
-    """Run local diagnostics with an explicit streaming state."""
-    payload = collect_doctor_data(cfg, streaming=streaming)
+    """Run diagnostics with an explicit streaming state, testing each stored credential online.
+
+    Returns 1 when a credential does not work.
+    """
+    if command.format != "json":
+        print_doctor(cfg, streaming=streaming)
+        print("Credentials (tested with each service just now):", flush=True)
+    checks = check_configured_credentials(cfg)
+    exit_code = 1 if any(check.failed for check in checks) else 0
     if command.format == "json":
+        payload = collect_doctor_data(cfg, streaming=streaming)
+        payload["credential_checks"] = [check.as_dict() for check in checks]
         print(json_dumps(payload, indent=True))
-        return 0
-    print_doctor(cfg, streaming=streaming)
-    return 0
+        return exit_code
+    if not checks:
+        print("  (no provider has a credential yet; run `tuochat init --force`)")
+    for check in checks:
+        mark = "FAILED" if check.failed else "ok" if check.status == STATUS_OK else "not sure"
+        print(f"  {MODEL_LABELS[check.provider]}: {mark} - {check.detail}")
+    return exit_code
 
 
 def collect_usage_data(

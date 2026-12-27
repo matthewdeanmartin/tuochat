@@ -45,6 +45,7 @@ def run_chat(cfg: TuochatConfig, global_options: GlobalOptions, command: ChatCom
         resource_id=command.resource_id,
         no_stream=command.no_stream,
         timeout=command.timeout,
+        model=command.model,
         debug=global_options.debug,
     )
     return cmd_chat(cfg, args)
@@ -58,6 +59,7 @@ def run_gui(cfg: TuochatConfig, global_options: GlobalOptions, command: GuiComma
         resource_id=command.resource_id,
         no_stream=command.no_stream,
         timeout=command.timeout,
+        model=command.model,
         debug=global_options.debug,
     )
     return cmd_gui(cfg, args)

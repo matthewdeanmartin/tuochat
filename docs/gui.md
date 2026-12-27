@@ -18,9 +18,8 @@ Options are the same as `tuochat repl`:
 tuochat gui --prompt "Explain this function" --resource-id gid://gitlab/Project/42
 ```
 
-The GUI can start with either GitLab Duo credentials or a complete OpenRouter configuration. If
-both are configured, Duo is selected initially. If only OpenRouter is configured, OpenRouter is
-selected automatically.
+The GUI starts with whichever provider is configured. If both OpenRouter and GitLab Duo are, it uses
+OpenRouter unless `default_model` under `[chat]` says otherwise. `--model` picks one for a single run.
 
 ______________________________________________________________________
 
@@ -85,7 +84,7 @@ The GUI adds direct controls that are easier to discover than slash commands:
 - **Skills / Initial Instr / Template**: attach a skill, custom instructions, or a template
 - **Write here / Approve writes / No Writes**: toggle write mode and persistence
 - **Code Int**: enable or disable sandbox/code-interpreter prompts for the current session
-- **Use ...**: cycle between Duo, Eliza, and OpenRouter; the Model menu can select one directly
+- **Use ...**: cycle between the providers that are set up; the Model menu can select one directly
 - **Memory / Compact / Todo**: manage pinned workspace context without typing slash commands
 - **Git / GitLab / Jira tabs**: browse and attach project context visually
 

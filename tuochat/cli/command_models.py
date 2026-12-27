@@ -25,6 +25,7 @@ class ChatCommand:
     resource_id: str | None = None
     no_stream: bool = False
     timeout: int | None = None
+    model: str | None = None  # None means the configured default
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ class GuiCommand:
     resource_id: str | None = None
     no_stream: bool = False
     timeout: int | None = None
+    model: str | None = None  # None means the configured default
 
 
 @dataclass(frozen=True)
@@ -225,7 +227,7 @@ class HeadlessAskCommand:
     system_prompt: str | None = None
     resource_id: str | None = None
     timeout: int | None = None
-    model: str = "duo"
+    model: str = ""  # "" means the configured default
 
 
 @dataclass(frozen=True)
@@ -252,7 +254,7 @@ class HeadlessContinueCommand:
     json_output: bool = False
     no_stream: bool = False
     timeout: int | None = None
-    model: str = "duo"
+    model: str = ""  # "" means the configured default
 
 
 @dataclass(frozen=True)
@@ -285,7 +287,7 @@ class ChatNewCommand:
     system_prompt: str | None = None
     resource_id: str | None = None
     timeout: int | None = None
-    model: str = "duo"
+    model: str = ""  # "" means the configured default
     cwd: Path | None = None
 
 
@@ -306,7 +308,7 @@ class ChatSendCommand:
     format: str = "markdown"
     no_stream: bool = False
     timeout: int | None = None
-    model: str = "duo"
+    model: str = ""  # "" means the configured default
     cwd: Path | None = None
     restore_cwd: bool = True
     fail_if_missing: bool = False

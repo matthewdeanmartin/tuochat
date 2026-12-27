@@ -10,6 +10,7 @@ from email.message import Message
 
 import pytest
 
+from tuochat.cli import credential_prompts
 from tuochat.cli.commands import auth_cmd
 from tuochat.config import GitLabConfig, TuochatConfig
 from tuochat.provider import oauth, proxy
@@ -410,7 +411,7 @@ def test_collect_pat_returns_pat_credentials(monkeypatch, tmp_path, capsys):
 def test_ensure_host_prompts_and_saves(monkeypatch, tmp_path):
     cfg = make_cfg(tmp_path, host="")
     saved: list[TuochatConfig] = []
-    monkeypatch.setattr(auth_cmd, "prompt_text", lambda prompt, default="": "gitlab.example.com")
+    monkeypatch.setattr(credential_prompts, "prompt_text", lambda prompt, default="": "gitlab.example.com")
     monkeypatch.setattr(auth_cmd, "save_config", lambda cfg_arg: saved.append(cfg_arg))
 
     auth_cmd.ensure_host(cfg)
@@ -423,6 +424,7 @@ def test_interactive_login_pat_branch_stores_credentials(monkeypatch, tmp_path, 
     cfg = make_cfg(tmp_path)
     stored: list[tuple[StoredCredentials, bool]] = []
     monkeypatch.setattr(auth_cmd, "readprompt_input", lambda prompt: ("1", False))
+    monkeypatch.setattr(auth_cmd, "recommend_extras", lambda config_file, for_openrouter: None)
     monkeypatch.setattr(
         auth_cmd,
         "collect_pat",
@@ -445,6 +447,7 @@ def test_interactive_login_pat_branch_stores_credentials(monkeypatch, tmp_path, 
 
 def test_run_login_stops_when_input_ends(monkeypatch, tmp_path, capsys):
     cfg = make_cfg(tmp_path)
+    monkeypatch.setattr(auth_cmd, "recommend_extras", lambda config_file, for_openrouter: None)
     monkeypatch.setattr(auth_cmd, "readprompt_input", lambda prompt: ("", True))
 
     assert auth_cmd.run_login(cfg) == 1
