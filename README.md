@@ -79,13 +79,24 @@ If you can't get uv or pipx working, you can use raw pip, but it will install to
 pip install tuochat # install into system or currently active python venv
 ```
 
-### Advanced Install: You can clone the code.
+### Run from a git clone, without installing
+
+This needs only Python and tkinter: no pip, no virtual environment and no access to PyPI.
 
 ```bash
-# or clone repo and run without installing anything, not even the venv.
 git clone https://gitlab.com/matthewdeanmartin/tuochat.git
-python -m tuochat repl
+cd tuochat
+python -m tuochat init   # first time only; asks questions in the terminal
+python -m tuochat gui    # or: python -m tuochat repl
 ```
+
+No git? Download the ZIP from the project page, unzip it, and run the commands in that folder. Without the `keyring`
+package, credentials are kept in the config file or environment variables.
+
+### Optional extras
+
+Extras are never installed unless you name them. For example, `pipx install "tuochat[web]"` adds better web page rendering.
+[Installation](https://gitlab.com/matthewdeanmartin/tuochat/-/blob/main/docs/installation.md#optional-extras) lists them all.
 
 ### Very Advanced Install: You can clone the code and build a docker images
 

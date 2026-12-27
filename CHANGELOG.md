@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Changed
+- README explains how to run from a git clone with only the standard library
 - Requires Python 3.11 or newer; Python 3.9-3.10 are no longer supported.
 
 ### Added
