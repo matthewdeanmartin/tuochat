@@ -8,7 +8,7 @@ set -o pipefail
 readonly skip_status=200
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$root_dir"
+cd "$root_dir" || exit 1
 
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
   color_red=$'\033[31m'

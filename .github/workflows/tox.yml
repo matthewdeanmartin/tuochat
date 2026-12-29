@@ -31,5 +31,7 @@ jobs:
         # Use the version-specific env (e.g. py315) rather than the generic
         # `py`, so 3.15 picks up [testenv:py315] and its reduced extras list.
         # dukpy has no 3.15 wheel, so it is built from source there.
-        run: tox -e py$(echo "${{ matrix.python-version }}" | tr -d .)
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: tox -e "py${PYTHON_VERSION//./}"
         shell: bash
