@@ -6,6 +6,8 @@ A careful AI chat client for programmers, for OpenRouter and GitLab Duo. This is
 cautious, for people who are rightfully afraid of what an LLM will do who want a feature set somewhere between a text box
 in a browser and Claude Code(TM) or OpenCode. It helps you write code with AI without the bot doing it all for you.
 
+![Tuochat showing a conversation with the built-in Eliza provider and the chat input controls](https://raw.githubusercontent.com/matthewdeanmartin/tuochat/main/docs/images/eliza-chat.png)
+
 ## Which AI provider?
 
 | Provider | Use it if | State |
